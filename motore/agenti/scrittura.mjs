@@ -14,13 +14,13 @@ export async function agenteRicercatore(h, v) {
   await h.agente('ricercatore', { progresso: 10, output: { tipo: 'fonti', riassunto: 'Ricerca in corso sul web…', fonti: [], fatti: [], live: true } });
   const testo = await chiedi({
     model: MODELLI.lavora,
-    max_tokens: 16000,
+    max_tokens: 32000,
     system: base(h),
     tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: 20 }],
     content: `Sei il RICERCATORE. Argomento del documentario: “${v.titolo}”${v.argomento ? ` (${v.argomento})` : ''}.
 Cerca sul web fonti affidabili (siti ufficiali, giornali autorevoli, enciclopedie, archivi). Incrocia le date importanti su almeno due fonti.
 Trova anche l'angolo che rende la storia incredibile: il problema iniziale, la svolta, il colpo di scena, il lato poco conosciuto.
-Prepara un dossier per un documentario di 12-15 minuti. Rispondi SOLO con un blocco \`\`\`json con questo schema:
+Prepara un dossier per un documentario di 12-15 minuti. Sii conciso: massimo 20 fonti, 25 date, 30 fatti, 12 persone; frasi brevi. Durante la ricerca non scrivere commenti: alla fine rispondi SOLO con un blocco \`\`\`json con questo schema:
 {
  "riassunto": "2-3 frasi",
  "angolo": "perché questa storia tiene incollati: colpo di scena e lato poco noto",
@@ -49,7 +49,7 @@ export async function agenteSceneggiatore(h, v, dossier) {
   await h.agente('sceneggiatore', { progresso: 15, output: { tipo: 'copione', testo: 'Scrittura in corso…', live: true } });
   const testo = await chiedi({
     model: MODELLI.ragiona,
-    max_tokens: 20000,
+    max_tokens: 32000,
     system: base(h),
     content: `Sei lo SCENEGGIATORE. Scrivi il copione completo del documentario “${v.titolo}” usando SOLO i fatti del dossier qui sotto.
 Lunghezza: 1.800-2.200 parole parlate (12-15 minuti).
@@ -80,7 +80,7 @@ export async function agenteRegista(h, v) {
   const dossier = v.ricerca || {};
   const testo = await chiedi({
     model: MODELLI.ragiona,
-    max_tokens: 40000,
+    max_tokens: 48000,
     system: base(h),
     content: `Sei il REGISTA. Trasforma il copione approvato in una lista di scene per il nostro motore di montaggio.
 REGOLE:

@@ -11,7 +11,8 @@ export async function chiedi({ model = MODELLI.lavora, system, content, tools, m
   const key = process.env.ANTHROPIC_API_KEY;
   if (!key) throw new Error('Manca il segreto ANTHROPIC_API_KEY');
   const messages = [{ role: 'user', content }];
-  for (let giro = 0; giro < 10; giro++) {
+  let accumulato = '', continuazioni = 0;
+  for (let giro = 0; giro < 16; giro++) {
     let r;
     for (let t = 0; t < 5; t++) {
       r = await fetch('https://api.anthropic.com/v1/messages', {
@@ -29,8 +30,14 @@ export async function chiedi({ model = MODELLI.lavora, system, content, tools, m
     spesa.ricerche += j.usage?.server_tool_use?.web_search_requests || 0;
     messages.push({ role: 'assistant', content: j.content });
     if (j.stop_reason === 'pause_turn') continue; // la ricerca web non ha finito: si riprende da dove era
-    if (j.stop_reason === 'max_tokens') throw new Error('Risposta troppo lunga (max_tokens)');
-    return j.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n');
+    const testo = j.content.filter((b) => b.type === 'text').map((b) => b.text).join('\n');
+    accumulato += testo;
+    if (j.stop_reason === 'max_tokens') {
+      if (++continuazioni > 3) throw new Error('Risposta troppo lunga anche dopo 3 continuazioni');
+      messages.push({ role: 'user', content: 'Continua esattamente da dove ti sei interrotto, senza ripetere niente e senza commenti.' });
+      continue;
+    }
+    return accumulato;
   }
   throw new Error('Claude non ha concluso la risposta');
 }
