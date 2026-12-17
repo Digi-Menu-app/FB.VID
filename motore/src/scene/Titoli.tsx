@@ -23,17 +23,24 @@ export const Intro: React.FC<{ titolo: string; sottotitolo?: string }> = ({ tito
   const sub = useEntrata(34, 24);
   const uscita = interpolate(f, [durationInFrames - 14, durationInFrames], [1, 0], clamp);
   const scala = interpolate(f, [0, durationInFrames], [1.02, 1.08]);
-  // titolo che sale da dietro una maschera, lettera per lettera
-  const lettere = titolo.split("");
   return (
     <AbsoluteFill style={{ opacity: uscita }}>
       <Fondo intensita={1.1} />
       <AbsoluteFill style={{ justifyContent: "center", alignItems: "center", transform: `scale(${scala})`, padding: verticale ? 70 : 160 }}>
         <div style={{ overflow: "hidden", padding: "0 0.1em 0.12em" }}>
-          <div style={{ fontFamily: TEMA.fontTitolo, fontWeight: 900, fontSize: verticale ? 130 : titolo.length > 16 ? 120 : 170, lineHeight: 1, letterSpacing: interpolate(f, [0, durationInFrames], [6, 2]), textAlign: "center", whiteSpace: verticale ? "normal" : "nowrap" }}>
-            {lettere.map((c, i) => {
-              const e = interpolate(f, [6 + i * 1.6, 30 + i * 1.6], [0, 1], { ...clamp, easing: ease });
-              return <span key={i} style={{ display: "inline-block", transform: `translateY(${(1 - e) * 105}%)`, ...oro(f + i * 2) }}>{c === " " ? "\u00a0" : c}</span>;
+          <div style={{ fontFamily: TEMA.fontTitolo, fontWeight: 900, fontSize: verticale ? (titolo.length > 18 ? 96 : 130) : titolo.length > 30 ? 96 : titolo.length > 16 ? 120 : 170, lineHeight: 1.08, letterSpacing: interpolate(f, [0, durationInFrames], [4, 1]), textAlign: "center", maxWidth: verticale ? 940 : 1600 }}>
+            {/* parola per parola (le parole vanno a capo intere), lettera per lettera dentro la parola */}
+            {titolo.split(" ").map((parola, j, tutte) => {
+              const prima = tutte.slice(0, j).join(" ").length + (j ? 1 : 0);
+              return (
+                <span key={j} style={{ display: "inline-block", whiteSpace: "nowrap", marginRight: j < tutte.length - 1 ? "0.24em" : 0 }}>
+                  {parola.split("").map((c, k) => {
+                    const i = prima + k;
+                    const e = interpolate(f, [6 + i * 1.2, 30 + i * 1.2], [0, 1], { ...clamp, easing: ease });
+                    return <span key={k} style={{ display: "inline-block", transform: `translateY(${(1 - e) * 105}%)`, ...oro(f + i * 2) }}>{c}</span>;
+                  })}
+                </span>
+              );
             })}
           </div>
         </div>
