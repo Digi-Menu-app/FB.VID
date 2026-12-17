@@ -7,6 +7,7 @@ type Base = {
   voce?: string; // testo parlato (diventa sottotitolo)
   parole?: Parola[]; // timing parola per parola (da ElevenLabs), opzionale
   audio?: string; // file voce della scena, es. "voce/s01.mp3"
+  durataAudio?: number; // secondi di parlato (per abbassare la musica sotto la voce)
 };
 
 export type Scena = Base &
@@ -46,5 +47,6 @@ export type Video = {
   titolo: string;
   formato?: "orizzontale" | "verticale";
   musica?: string;
+  musiche?: { src: string; da: number; a: number }[]; // una traccia per atto, in secondi
   scene: Scena[];
 };

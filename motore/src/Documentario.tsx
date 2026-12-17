@@ -1,5 +1,5 @@
 import React from "react";
-import { AbsoluteFill, Audio, staticFile, interpolate, useVideoConfig } from "remotion";
+import { AbsoluteFill, Audio, Sequence, staticFile, interpolate, useVideoConfig } from "remotion";
 import { TransitionSeries, linearTiming } from "@remotion/transitions";
 import { fade } from "@remotion/transitions/fade";
 import { TEMA } from "./tema";
@@ -30,8 +30,30 @@ const Contenuto: React.FC<{ s: Scena }> = ({ s }) => {
 export const durataTotale = (v: Video, fps: number) =>
   v.scene.reduce((a, s) => a + Math.round(s.durata * fps), 0) - DISSOLVENZA * (v.scene.length - 1);
 
+// Intervalli (in frame) in cui il narratore parla: lì la musica si abbassa
+const parlato = (v: Video, fps: number) => {
+  const r: [number, number][] = [];
+  let t = 0;
+  v.scene.forEach((s) => {
+    if (s.audio) r.push([t, t + Math.round((s.durataAudio ?? s.durata - 0.8) * fps)]);
+    t += Math.round(s.durata * fps) - DISSOLVENZA;
+  });
+  return r;
+};
+const RAMPA = 12, VOL_VOCE = 0.16, VOL_LIBERA = 0.42;
+const volumeMusica = (g: number, intervalli: [number, number][]) => {
+  let abbassa = 0;
+  for (const [a, b] of intervalli) {
+    if (g < a - RAMPA) break;
+    abbassa = Math.max(abbassa, Math.min(1, Math.max(0, Math.min(g - (a - RAMPA), b + RAMPA - g) / RAMPA)));
+    if (abbassa === 1) break;
+  }
+  return VOL_LIBERA + (VOL_VOCE - VOL_LIBERA) * abbassa;
+};
+
 export const Documentario: React.FC<{ video: Video }> = ({ video }) => {
   const { fps, durationInFrames } = useVideoConfig();
+  const intervalli = React.useMemo(() => parlato(video, fps), [video, fps]);
   return (
     <AbsoluteFill style={{ backgroundColor: TEMA.sfondo }}>
       <TransitionSeries>
@@ -55,6 +77,15 @@ export const Documentario: React.FC<{ video: Video }> = ({ video }) => {
           volume={(f) => interpolate(f, [0, 30, durationInFrames - 60, durationInFrames], [0, 0.14, 0.14, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" })}
         />
       )}
+      {(video.musiche || []).map((m, i) => {
+        const da = Math.round(m.da * fps), lung = Math.max(1, Math.round((m.a - m.da) * fps));
+        return (
+          <Sequence key={i} from={da} durationInFrames={lung}>
+            <Audio src={staticFile(m.src)} loop
+              volume={(f) => volumeMusica(da + f, intervalli) * interpolate(f, [0, 45, lung - 60, lung], [0, 1, 1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" })} />
+          </Sequence>
+        );
+      })}
       <Pellicola />
     </AbsoluteFill>
   );

@@ -9,7 +9,7 @@ import { createClient } from '@supabase/supabase-js';
 import { bundle } from '@remotion/bundler';
 import { renderMedia, renderStill, selectComposition } from '@remotion/renderer';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, statSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, statSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chiedi, estraiJSON, MODELLI, costoStimato } from './claude.mjs';
@@ -80,6 +80,7 @@ async function agenteVoce(v, scene) {
     const dur = durataAudio(file);
     totale += dur;
     s.audio = nome;
+    s.durataAudio = +dur.toFixed(2);
     s.parole = parole;
     s.durata = Math.max(s.durata || 0, +(dur + 0.8).toFixed(2)); // respiro dopo la frase (copre anche la dissolvenza)
     trascrizione.push(s.voce);
@@ -250,9 +251,32 @@ Ecco ${cand.length} candidati. Sii severo come un photo editor di un documentari
 }
 
 // ---------- AGENTE MONTATORE: Remotion ----------
+// Musica: una traccia per atto (i "capitolo" del Regista segnano l'inizio degli atti), scelta dalla cartella dell'atmosfera
+function scegliMusiche(scene, fps) {
+  const dir = path.join(PUB, 'musica');
+  const elenco = (m) => { try { return readdirSync(path.join(dir, m)).filter((f) => f.endsWith('.mp3')).map((f) => `musica/${m}/${f}`); } catch { return []; } };
+  const inizi = []; let t = 0;
+  scene.forEach((s, i) => { if (i === 0 || s.tipo === 'capitolo') inizi.push(t); t += (Math.round(s.durata * fps) - 12) / fps; });
+  const fine = t + 12 / fps;
+  const umori = ['tensione', 'riflessione', 'scoperta', 'trionfo', 'trionfo'];
+  const seme = parseInt(VID.replace(/-/g, '').slice(0, 6), 16);
+  const usate = new Set();
+  return inizi.map((da, k) => {
+    let lista = elenco(umori[Math.min(k, umori.length - 1)]);
+    if (!lista.length) lista = elenco('scoperta');
+    if (!lista.length) lista = elenco('riflessione');
+    if (!lista.length) return null;
+    const libere = lista.filter((x) => !usate.has(x));
+    const src = (libere.length ? libere : lista)[(seme + k) % (libere.length || lista.length)];
+    usate.add(src);
+    return { src, da: Math.max(0, da - (k ? 1 : 0)), a: Math.min(fine, (inizi[k + 1] ?? fine) + (inizi[k + 1] ? 1.5 : 0)) };
+  }).filter(Boolean);
+}
+
 async function agenteMontatore(v, scene, crediti) {
   await inizia('montatore');
-  const video = { titolo: v.titolo, scene };
+  const video = { titolo: v.titolo, scene, musiche: scegliMusiche(scene, 30) };
+  await log('montatore', `Musica: ${video.musiche.map((m) => m.src.split('/')[1]).join(' → ') || 'nessuna'}`);
   writeFileSync(path.join(PUB, 'video.json'), JSON.stringify(video, null, 1));
   await log('montatore', 'Preparo il progetto di montaggio');
   const serveUrl = await bundle({ entryPoint: path.join(MOTORE, 'src/index.ts') });
