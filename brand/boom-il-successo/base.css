@@ -3,3 +3,5 @@
 @font-face{font-family:IN;src:url(in800.woff2);font-weight:800}
 @font-face{font-family:IN6;src:url(in600.woff2);font-weight:600}
 html,body{margin:0;background:#000}
+@font-face{font-family:CG;src:url(cg600i.woff2);font-weight:600;font-style:italic}
+@font-face{font-family:CZ;src:url(ci600.woff2);font-weight:600}
