@@ -1,5 +1,5 @@
-import { Sala } from './sala.js?v=10';
-import { vistaOutput, DEMO } from './banco.js?v=10';
+import { Sala } from './sala.js?v=11';
+import { vistaOutput, DEMO } from './banco.js?v=11';
 
 // Chiave pubblicabile: fatta per stare nel browser. I dati sono protetti dalle regole RLS del database.
 const URL_SB = 'https://pwtevmagvvasteqtdpce.supabase.co';
@@ -54,11 +54,11 @@ const FASI = {
   idea: 'Idea', ricerca: 'Ricerca', copione: 'Copione', approvazione_copione: 'Copione da approvare', scene: 'Scene', voce: 'Voce',
   immagini: 'Immagini', montaggio: 'Montaggio', controllo: 'Controllo', approvazione_finale: 'Video da approvare',
   approvazione_storyboard: 'Storyboard da approvare', correzione: 'Correzione scene', immagini_da_capo: 'Immagini da capo',
-  pronto: 'Pronto', pubblicato: 'Pubblicato', errore: 'Errore',
+  pronto: 'Pronto', pubblicato: 'Pubblicato', errore: 'Errore', scartato: 'Scartato',
 };
 const COLONNE = [
   { nome: 'Idee', fasi: ['idea'] },
-  { nome: 'In lavorazione', fasi: ['ricerca', 'copione', 'scene', 'voce', 'immagini', 'montaggio', 'controllo'] },
+  { nome: 'In lavorazione', fasi: ['ricerca', 'copione', 'scene', 'voce', 'immagini', 'immagini_da_capo', 'correzione', 'montaggio', 'controllo'] },
   { nome: 'Tocca a te', fasi: ['approvazione_copione', 'approvazione_storyboard', 'approvazione_finale', 'errore'] },
   { nome: 'Pronti', fasi: ['pronto'] },
   { nome: 'Pubblicati', fasi: ['pubblicato'] },
@@ -657,12 +657,32 @@ function fermaDemo() {
 // =====================================================================
 // PRODUZIONI
 // =====================================================================
+// Redazione automatica: magazzino, spesa del mese, stato
+async function disegnaRedazione() {
+  const box = $('#redazione'); if (!box) return;
+  const { data: imp } = await sb.from('fv_impostazioni').select('valore').eq('chiave', 'redazione').maybeSingle();
+  const R = { attiva: true, magazzino: 3, budget_mese_usd: 20, ...(imp?.valore || {}) };
+  const inizio = new Date(); inizio.setUTCDate(1); inizio.setUTCHours(0, 0, 0, 0);
+  const { data: sp } = await sb.from('fv_spese').select('usd').gte('creato_il', inizio.toISOString());
+  const spesa = (sp || []).reduce((a, x) => a + Number(x.usd), 0);
+  const mag = S.video.filter((v) => v.automatico && !['pronto', 'pubblicato', 'scartato'].includes(v.fase)).length;
+  const lav = S.video.find((v) => v.automatico && !['pronto', 'pubblicato', 'scartato', 'approvazione_finale', 'errore'].includes(v.fase));
+  const pct = Math.min(100, (spesa / R.budget_mese_usd) * 100);
+  const mese = new Date().toLocaleDateString('it-IT', { month: 'long' });
+  box.innerHTML = `
+    <div class="rd-stato ${R.attiva ? 'on' : ''}"><i></i><div><b>Redazione automatica ${R.attiva ? 'attiva' : 'in pausa'}</b><span>${R.attiva ? (lav ? `Sta preparando “${esc(lav.titolo)}”` : mag >= R.magazzino ? 'Magazzino pieno: aspetta le tue scelte' : 'Cerca la prossima storia') : 'Riattivala dalle Impostazioni'}</span></div></div>
+    <div class="rd-dato"><b>${mag}/${R.magazzino}</b><span>video in magazzino</span></div>
+    <div class="rd-dato"><b>${spesa.toFixed(2).replace('.', ',')} $</b><span>spesi a ${esc(mese)} su ${R.budget_mese_usd} $</span><div class="rd-barra"><i style="width:${pct}%"></i></div></div>`;
+}
+
 function paginaProduzioni() {
   $('#pagina').innerHTML = `
     <div class="testa-pag"><div><h1 class="serif">Produzioni</h1><p>Tutti i video, dalla prima idea alla pubblicazione.</p></div>
       <div class="dx"><button class="btn oro" id="nuovo">${I.piu} Nuovo video</button></div></div>
+    <div class="redazione" id="redazione"></div>
     <div class="colonne">${COLONNE.map((c) => {
       const lista = S.video.filter((x) => c.fasi.includes(x.fase));
+      setTimeout(disegnaRedazione, 0);
       return `<div class="col"><h3>${c.nome}<span>${lista.length}</span></h3>${lista.map((x) => {
         const ag = S.lavori.filter((l) => l.video_id === x.id).sort((a, b) => a.ordine - b.ordine);
         const att = ag.find((l) => l.stato === 'al_lavoro');
@@ -707,7 +727,8 @@ async function apriVideo(id) {
     idea: '<button class="btn oro" data-fase="ricerca">Avvia produzione</button>',
     approvazione_copione: '<button class="btn oro" data-fase="scene">Approva copione e continua</button><button class="btn" data-fase="copione">Rifai il copione</button>',
     approvazione_storyboard: `<button class="btn oro" data-fase="montaggio">Approva e monta</button><button class="btn" data-fase="correzione" ${segnate ? '' : 'disabled'}>${segnate === 1 ? 'Correggi la scena segnata' : segnate ? `Correggi ${segnate} scene segnate` : 'Correggi scene segnate'}</button>`,
-    approvazione_finale: `<button class="btn oro" data-fase="pronto">Approva il video</button>${v.piano?.length ? '<button class="btn" data-fase="approvazione_storyboard">Correggi delle scene</button>' : '<button class="btn" data-fase="montaggio">Rimonta</button>'}`,
+    approvazione_finale: `<button class="btn oro" data-fase="pronto">Approva il video</button>${v.piano?.length ? '<button class="btn" data-fase="approvazione_storyboard">Correggi delle scene</button>' : '<button class="btn" data-fase="montaggio">Rimonta</button>'}<button class="btn ghost rosso" data-fase="scartato">Scarta</button>`,
+    approvazione_storyboard_extra: '',
     pronto: '<button class="btn oro" data-fase="pubblicato">Segna come pubblicato</button>',
     errore: v.metadati?.budget
       ? `<button class="btn oro" id="piuBudget">Aggiungi 2 $ e continua</button>`
@@ -715,7 +736,7 @@ async function apriVideo(id) {
   }[v.fase] || '';
   const costi = {
     approvazione_storyboard: segnate ? `Correggere ${segnate === 1 ? '1 scena' : segnate + ' scene'} costa circa ${(0.03 * segnate + 0.05).toFixed(2).replace('.', ',')} $ e qualche minuto. Il montaggio non costa nulla in API.` : 'Tocca una scena per segnarla da rifare o cambiarne i testi. Il montaggio non costa nulla in API.',
-    approvazione_finale: v.piano?.length ? 'Puoi tornare allo storyboard e correggere solo le scene che non ti piacciono.' : '',
+    approvazione_finale: (v.automatico ? 'Video preparato dalla redazione automatica. ' : '') + 'Approva per metterlo tra i pronti, oppure scartalo: in entrambi i casi gli agenti ne preparano un altro.' + (v.piano?.length ? ' Puoi anche correggere solo le scene che non ti piacciono.' : ''),
   }[v.fase] || '';
   const file = Object.entries(conUrl(v.output) || {}).filter(([, u]) => u).map(([k, u]) => `<a class="btn sm" href="${esc(u)}" target="_blank" rel="noopener">${esc(k)}</a>`).join(' ');
   const scritto = $('#copione', c)?.value;
@@ -758,6 +779,7 @@ async function apriVideo(id) {
   });
   $$('[data-fase]', c).forEach((b) => (b.onclick = async () => {
     if (b.dataset.fase === 'ricerca' && v.fase === 'errore' && !confirm('Ricominciare da capo rifà ricerca e copione (circa 1,5 $). Continuare?')) return;
+    if (b.dataset.fase === 'scartato' && !confirm('Scartare questo video? Gli agenti ne prepareranno un altro al suo posto.')) return;
     if (b.dataset.fase === 'scene') await salva();
     await sb.from('fv_video').update({ fase: b.dataset.fase, errore: null }).eq('id', v.id);
     await caricaTutto(); aggiorna();
@@ -799,7 +821,7 @@ function schedaScena(v, i) {
 // =====================================================================
 async function paginaIdee() {
   $('#pagina').innerHTML = `
-    <div class="testa-pag"><div><h1 class="serif">Idee</h1><p>Le storie da raccontare. Il Ricercatore ne proporrà di nuove; intanto puoi aggiungerle tu.</p></div>
+    <div class="testa-pag"><div><h1 class="serif">Idee</h1><p>Le storie da raccontare. Lo scout ne trova di nuove ogni giorno e le valuta; gli agenti producono da sole quelle col punteggio più alto. Metti in priorità quelle che vuoi prima.</p></div>
       <div class="dx"><button class="btn oro" id="nuova">${I.piu} Nuova idea</button></div></div>
     <div id="lista"><div class="vuoto">Carico…</div></div>`;
   $('#nuova').onclick = () => modale(`
@@ -809,17 +831,19 @@ async function paginaIdee() {
     <div class="azioni"><button class="btn" data-chiudi>Annulla</button><button class="btn oro" id="ok">Salva</button></div>`,
   (m, chiudi) => ($('#ok', m).onclick = async () => {
     const titolo = $('#t', m).value.trim(); if (!titolo) return;
-    await sb.from('fv_idee').insert({ titolo, descrizione: $('#d', m).value.trim() || null }); chiudi(); paginaIdee();
+    await sb.from('fv_idee').insert({ titolo, descrizione: $('#d', m).value.trim() || null, stato: 'approvata', origine: 'sule', canale_id: S.canale || null }); chiudi(); paginaIdee(); toast('Idea in priorità: sarà la prossima prodotta');
   }));
-  const { data } = await sb.from('fv_idee').select('*').neq('stato', 'scartata').order('creato_il', { ascending: false });
-  $('#lista').innerHTML = (data || []).map((i) => `
-    <div class="idea"><div><b>${esc(i.titolo)}</b>${i.descrizione ? `<p>${esc(i.descrizione)}</p>` : ''}</div>
-      ${i.stato === 'proposta' ? `<button class="btn oro sm" data-ok="${i.id}">Produci</button><button class="btn sm ghost" data-no="${i.id}">Scarta</button>` : '<span class="chip ok"><i></i>In produzione</span>'}
-    </div>`).join('') || '<div class="vuoto">Nessuna idea ancora.</div>';
-  $$('[data-ok]').forEach((b) => (b.onclick = () => {
-    const i = data.find((x) => x.id === b.dataset.ok);
-    nuovoVideo({ titolo: i.titolo, argomento: i.descrizione, dopo: async (v) => { await sb.from('fv_idee').update({ stato: 'approvata', video_id: v.id }).eq('id', i.id); } });
-  }));
+  let q = sb.from('fv_idee').select('*').neq('stato', 'scartata').order('punteggio', { ascending: false, nullsFirst: false }).order('creato_il', { ascending: false });
+  if (S.canale) q = q.or(`canale_id.eq.${S.canale},canale_id.is.null`);
+  const { data } = await q;
+  const ordine = { approvata: 0, proposta: 1, in_produzione: 2, fatta: 3 };
+  const lista = (data || []).sort((a, b) => (ordine[a.stato] ?? 9) - (ordine[b.stato] ?? 9));
+  const stato = { approvata: '<span class="chip"><i></i>In priorità</span>', in_produzione: '<span class="chip run"><i></i>In produzione</span>', fatta: '<span class="chip ok"><i></i>Fatta</span>' };
+  $('#lista').innerHTML = lista.map((i) => `
+    <div class="idea">${i.punteggio ? `<div class="punteggio" style="--p:${i.punteggio}"><b>${i.punteggio}</b></div>` : ''}<div style="flex:1;min-width:0"><b>${esc(i.titolo)}</b>${i.descrizione ? `<p>${esc(i.descrizione)}</p>` : ''}${i.motivo ? `<p class="motivo">${esc(i.motivo)}</p>` : ''}<span class="origine">${i.origine === 'scout' ? 'Trovata dallo scout' : 'Tua idea'}</span></div>
+      <div class="azioni-idea">${i.stato === 'proposta' ? `<button class="btn oro sm" data-ok="${i.id}">Metti in priorità</button><button class="btn sm ghost" data-no="${i.id}">Scarta</button>` : i.stato === 'approvata' ? `${stato.approvata}<button class="btn sm ghost" data-no="${i.id}">Scarta</button>` : stato[i.stato] || ''}</div>
+    </div>`).join('') || '<div class="vuoto">Nessuna idea ancora: lo scout ne porterà di nuove entro un giorno.</div>';
+  $$('[data-ok]').forEach((b) => (b.onclick = async () => { await sb.from('fv_idee').update({ stato: 'approvata' }).eq('id', b.dataset.ok); vibra(); toast('In priorità: sarà tra le prossime prodotte'); paginaIdee(); }));
   $$('[data-no]').forEach((b) => (b.onclick = async () => { await sb.from('fv_idee').update({ stato: 'scartata' }).eq('id', b.dataset.no); paginaIdee(); }));
 }
 
@@ -891,15 +915,36 @@ function schedaAgente(a = null) {
 // =====================================================================
 // IMPOSTAZIONI
 // =====================================================================
-const ETICHETTE = { canale: 'Canale', formato: 'Formato dei video', voce: 'Voce narrante', lingua: 'Lingua', nicchia: 'Nicchia', principio: 'Principio guida', durata_min: 'Durata minima (min)', durata_max: 'Durata massima (min)', short_per_video: 'Short per video', video_a_settimana: 'Video a settimana', provider: 'Servizio', voice_id: 'ID voce ElevenLabs' };
+const ETICHETTE = { canale: 'Canale', formato: 'Formato dei video', voce: 'Voce narrante', lingua: 'Lingua', nicchia: 'Nicchia', principio: 'Principio guida', durata_min: 'Durata minima (min)', durata_max: 'Durata massima (min)', short_per_video: 'Short per video', video_a_settimana: 'Video a settimana', provider: 'Servizio', voice_id: 'ID voce ElevenLabs', redazione: 'Redazione automatica', attiva: 'Attiva (true / false)', magazzino: 'Video in magazzino', budget_mese_usd: 'Budget mensile Claude ($)', idee_minime: 'Idee minime in lista', budget: 'Tetto di spesa per video', usd_per_video: 'Dollari per video', manuale: 'Manuale di stile degli agenti' };
+// Notifiche push: il telefono si iscrive con la chiave pubblica generata dal server degli agenti
+async function attivaNotifiche() {
+  try {
+    const { data: imp } = await sb.from('fv_impostazioni').select('valore').eq('chiave', 'notifiche').maybeSingle();
+    const chiave = imp?.valore?.public_key;
+    if (!chiave) return toast('Le notifiche saranno pronte dopo il prossimo giro degli agenti (entro un\'ora)');
+    if (await Notification.requestPermission() !== 'granted') return toast('Permesso negato: attivalo dalle impostazioni del telefono');
+    const reg = await navigator.serviceWorker.ready;
+    const b64 = (x) => { const p = '='.repeat((4 - (x.length % 4)) % 4); const r = atob((x + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from([...r].map((c) => c.charCodeAt(0))); };
+    const abb = (await reg.pushManager.getSubscription()) || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(chiave) }));
+    const j = abb.toJSON();
+    const { error } = await sb.from('fv_notifiche').upsert({ endpoint: j.endpoint, chiavi: j.keys, dispositivo: navigator.userAgent.slice(0, 120) }, { onConflict: 'endpoint' });
+    if (error) throw error;
+    vibra(); toast('Notifiche attive su questo dispositivo');
+  } catch (e) { toast('Non riesco ad attivare le notifiche: ' + (e.message || e)); }
+}
+
 async function paginaImpostazioni() {
   $('#pagina').innerHTML = `<div class="testa-pag"><div><h1 class="serif">Impostazioni</h1><p>Le regole della casa di produzione.</p></div></div><div id="imp"><div class="vuoto">Carico…</div></div>
     <div class="avviso" style="margin-top:18px">Le chiavi segrete (ElevenLabs, Pexels, Claude) non si scrivono qui: vanno nei Secrets di GitHub e di Supabase, dove nessuno può leggerle.</div>`;
   const { data } = await sb.from('fv_impostazioni').select('*').order('chiave');
-  $('#imp').innerHTML = (data || []).map((s) => `
+  const notifiche = 'Notification' in window && 'serviceWorker' in navigator && 'PushManager' in window;
+  $('#imp').innerHTML = `<div class="box" style="margin-bottom:14px"><h4>Notifiche sul telefono</h4>
+      <p style="color:var(--mute);font-size:14px;margin:0 0 12px">${notifiche ? 'Ricevi un avviso quando un video è pronto, quando gli agenti si fermano o finisce il budget.' : 'Su iPhone le notifiche funzionano solo con l\'app installata sulla schermata Home (Condividi → Aggiungi alla schermata Home), poi aprila da lì.'}</p>
+      ${notifiche ? `<button class="btn oro sm" id="attivaNot">${Notification.permission === 'granted' ? 'Notifiche attive su questo dispositivo · riattiva' : 'Attiva le notifiche su questo dispositivo'}</button>` : ''}</div>` + (data || []).filter((s) => s.chiave !== 'notifiche').map((s) => `
     <div class="box" style="margin-bottom:14px" data-k="${esc(s.chiave)}"><h4>${esc(ETICHETTE[s.chiave] || s.chiave)}</h4>
-      <div class="campi">${Object.entries(s.valore || {}).map(([k, v]) => `<div><label>${esc(ETICHETTE[k] || k)}</label><input data-campo="${esc(k)}" data-tipo="${typeof v}" value="${esc(v ?? '')}"></div>`).join('')}</div>
-      <div style="margin-top:12px"><button class="btn sm" data-salva>Salva</button></div></div>`).join('');
+      ${s.chiave === 'manuale' ? `<ol class="manuale">${(s.valore?.regole || []).map((r) => `<li>${esc(r)}</li>`).join('')}</ol>` : `<div class="campi">${Object.entries(s.valore || {}).filter(([, v]) => v === null || typeof v !== 'object').map(([k, v]) => (typeof v === 'boolean' ? `<div><label>${esc((ETICHETTE[k] || k).replace(' (true / false)', ''))}</label><select data-campo="${esc(k)}" data-tipo="boolean"><option value="true" ${v ? 'selected' : ''}>Sì</option><option value="false" ${v ? '' : 'selected'}>No</option></select></div>` : `<div><label>${esc(ETICHETTE[k] || k)}</label><input data-campo="${esc(k)}" data-tipo="${typeof v}" value="${esc(v ?? '')}"></div>`)).join('')}</div>
+      <div style="margin-top:12px"><button class="btn sm" data-salva>Salva</button></div>`}</div>`).join('');
+  $('#attivaNot') && ($('#attivaNot').onclick = attivaNotifiche);
   $$('[data-salva]').forEach((b) => (b.onclick = async () => {
     const box = b.closest('[data-k]'); const valore = {};
     $$('[data-campo]', box).forEach((i) => { const t = i.dataset.tipo, x = i.value.trim(); valore[i.dataset.campo] = t === 'number' ? Number(x) : t === 'boolean' ? x === 'true' : x === '' ? null : x; });

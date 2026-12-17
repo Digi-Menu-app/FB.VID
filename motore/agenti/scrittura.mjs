@@ -120,3 +120,24 @@ Rispondi SOLO con \`\`\`json: {"scene": [...], "short": [{"da_scena": 3, "a_scen
   await h.log('regista', `${scene.length} scene (circa ${Math.round(durata / 60)} min) e ${(r.short || []).length} momenti per gli Short`, 'ok');
   return scene;
 }
+
+// ---------- AGENTE SCOUT: trova storie nuove e le valuta (gira al massimo una volta al giorno) ----------
+export async function agenteScout(h, giaFatte) {
+  const testo = await chiedi({
+    model: MODELLI.lavora,
+    max_tokens: 6000,
+    tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: 6 }],
+    system: base(h),
+    content: `Sei lo scout editoriale del canale. Proponi 8 storie NUOVE per documentari da 10-14 minuti nella nicchia del canale.
+Criteri, in ordine di importanza:
+1. Potenziale di visualizzazioni in Italia: marchi e imprenditori che il pubblico conosce, con un colpo di scena, un mistero o una svolta forte.
+2. MATERIALE VISIVO: preferisci aziende con prodotti, confezioni, pubblicità, negozi e fabbriche molto riconoscibili (lo stile del canale mostra prodotti e marchi veri). Evita storie che si potrebbero raccontare solo con foto di persone private.
+3. Storie che non invecchiano (non legate a una notizia di questa settimana), ma puoi sfruttare un anniversario vicino.
+4. Varietà: settori e Paesi diversi tra loro.
+Puoi fare qualche ricerca per verificare che la storia sia solida e documentata.
+NON proporre queste storie già fatte o già scartate: ${giaFatte.slice(0, 80).join(' · ') || 'nessuna'}.
+Rispondi SOLO con \`\`\`json [{"titolo": "titolo YouTube curioso ma vero, max 60 caratteri", "descrizione": "l'angolo del racconto e il colpo di scena, 2 frasi", "punteggio": 1-100, "motivo": "perché può andare bene e che immagini esistono, 1 frase"}]`,
+  });
+  const lista = estraiJSON(testo);
+  return (Array.isArray(lista) ? lista : lista.idee || []).filter((x) => x?.titolo).slice(0, 8);
+}

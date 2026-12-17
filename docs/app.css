@@ -464,3 +464,27 @@ body.mobile .login input{font-size:16px;padding:13px 14px}
 .sb-scena.segnata{border:2px solid var(--err)}
 body.mobile .storyboard{grid-template-columns:repeat(3,1fr);gap:6px}
 .btn[disabled]{opacity:.4;pointer-events:none}
+
+/* redazione automatica */
+.redazione{display:grid;grid-template-columns:1.6fr 1fr 1.2fr;gap:10px;margin:0 0 18px}
+.redazione:empty{display:none}
+.redazione>div{background:var(--pan);border:1px solid var(--line);border-radius:16px;padding:14px 16px}
+.rd-stato{display:flex;gap:12px;align-items:center}
+.rd-stato>i{width:10px;height:10px;border-radius:50%;background:var(--mute2);flex:none}
+.rd-stato.on>i{background:var(--ok);box-shadow:0 0 0 0 rgba(95,200,140,.6);animation:mpulsa 1.8s infinite}
+.rd-stato b,.rd-dato b{display:block;font-size:15px}
+.rd-stato span,.rd-dato span{display:block;font-size:12px;color:var(--mute);margin-top:2px}
+.rd-dato b{font-family:'Playfair Display',serif;font-size:24px;color:var(--oro)}
+.rd-barra{height:4px;border-radius:2px;background:var(--line2);margin-top:8px;overflow:hidden}
+.rd-barra i{display:block;height:100%;background:linear-gradient(90deg,var(--oro2),var(--oro))}
+.mapp .redazione{grid-template-columns:1fr 1fr}.mapp .redazione .rd-stato{grid-column:1/-1}
+/* idee con punteggio */
+.idea{align-items:flex-start;gap:14px}
+.idea .punteggio{flex:0 0 52px;width:52px;max-width:52px;height:52px;border-radius:50%;display:grid;place-items:center;background:conic-gradient(var(--oro) calc(var(--p)*1%),var(--line2) 0);position:relative}
+.idea .punteggio::before{content:"";position:absolute;inset:4px;border-radius:50%;background:var(--pan)}
+.idea .punteggio b{position:relative;font-size:16px}
+.idea .motivo{color:var(--mute);font-size:13px;font-style:italic}
+.idea .origine{display:inline-block;margin-top:6px;font-size:11px;letter-spacing:1px;text-transform:uppercase;color:var(--mute2)}
+.azioni-idea{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:flex-end}
+.mapp .idea .azioni-idea{flex:0 0 100%;order:3;justify-content:flex-start}
+ol.manuale{margin:0;padding-left:20px;color:#ddd6c9;line-height:1.6;font-size:14px}

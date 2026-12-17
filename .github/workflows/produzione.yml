@@ -32,37 +32,39 @@ jobs:
             -H "apikey: $SUPABASE_SERVICE_KEY" -H "Authorization: Bearer $SUPABASE_SERVICE_KEY" | grep -o '"id"' | wc -l)
           echo "Produzioni in attesa: $n"
           echo "n=$n" >> "$GITHUB_OUTPUT"
+          # senza lavoro in corso, una volta all'ora (e quando lo lanci a mano) il Cervello pianifica: scout o nuova produzione
+          if [ "$n" != "0" ] || [ "$(date +%M)" -lt 10 ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then echo "vai=1" >> "$GITHUB_OUTPUT"; else echo "vai=0" >> "$GITHUB_OUTPUT"; fi
 
       - uses: actions/setup-node@v4
-        if: steps.lavoro.outputs.n != '0'
+        if: steps.lavoro.outputs.vai == '1'
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: motore/package-lock.json
 
       - name: Strumenti video
-        if: steps.lavoro.outputs.n != '0'
+        if: steps.lavoro.outputs.vai == '1'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-noto-color-emoji > /dev/null
 
       - name: Modello per lo scontorno (in memoria tra un giro e l'altro)
-        if: steps.lavoro.outputs.n != '0'
+        if: steps.lavoro.outputs.vai == '1'
         uses: actions/cache@v4
         with:
           path: ~/.u2net
           key: u2net-isnet-general-use
 
       - name: Profondità 2.5D
-        if: steps.lavoro.outputs.n != '0'
+        if: steps.lavoro.outputs.vai == '1'
         run: python3 -m venv ~/venv-fb && ~/venv-fb/bin/pip install -q "rembg[cpu]" opencv-python-headless
 
       - name: Installa il motore
-        if: steps.lavoro.outputs.n != '0'
+        if: steps.lavoro.outputs.vai == '1'
         working-directory: motore
         run: npm ci && npx remotion browser ensure
 
       - name: Produci
         id: produci
-        if: steps.lavoro.outputs.n != '0'
+        if: steps.lavoro.outputs.vai == '1'
         working-directory: motore
         env:
           PEZZI: '4'

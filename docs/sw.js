@@ -1,10 +1,21 @@
 // FB.VID: app installabile. Prima la rete (così è sempre aggiornata), la copia salvata solo se sei offline.
-const CACHE = 'fbvid-v10';
-const BASE = ['./', 'index.html', 'app.css?v=10', 'app.js?v=10', 'sala.js?v=10', 'banco.js?v=10', 'manifest.webmanifest', 'icone/icona-192.png', 'icone/icona-512.png'];
+const CACHE = 'fbvid-v11';
+const BASE = ['./', 'index.html', 'app.css?v=11', 'app.js?v=11', 'sala.js?v=11', 'banco.js?v=11', 'manifest.webmanifest', 'icone/icona-192.png', 'icone/icona-512.png'];
 self.addEventListener('install', (e) => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then((c) => c.addAll(BASE)).catch(() => {})); });
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((x) => x !== CACHE).map((x) => caches.delete(x)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', (e) => {
   const r = e.request, u = new URL(r.url);
   if (r.method !== 'GET' || u.origin !== location.origin || /\.(mp4|mp3)$/.test(u.pathname)) return;
   e.respondWith(fetch(r).then((res) => { if (res.ok) { const c = res.clone(); caches.open(CACHE).then((x) => x.put(r, c)); } return res; }).catch(() => caches.match(r).then((m) => m || caches.match('index.html'))));
+});
+
+// notifiche dagli agenti
+self.addEventListener('push', (e) => {
+  let d = {}; try { d = e.data.json(); } catch { d = { titolo: 'FB.VID', testo: e.data?.text() || '' }; }
+  e.waitUntil(self.registration.showNotification(d.titolo || 'FB.VID', { body: d.testo || '', icon: 'icone/icona-192.png', badge: 'icone/icona-192.png', data: { pagina: d.pagina || 'produzioni' } }));
+});
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const url = new URL('./#' + (e.notification.data?.pagina || 'produzioni'), self.registration.scope).href;
+  e.waitUntil(clients.matchAll({ type: 'window', includeUncontrolled: true }).then((l) => { const c = l.find((x) => x.url.startsWith(self.registration.scope)); return c ? c.focus().then(() => c.navigate(url)) : clients.openWindow(url); }));
 });

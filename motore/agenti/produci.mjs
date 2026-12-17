@@ -14,7 +14,8 @@ import { mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, statSync, r
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chiedi, estraiJSON, MODELLI, costoStimato, limite } from './claude.mjs';
-import { agenteRicercatore, agenteSceneggiatore, agenteRegista } from './scrittura.mjs';
+import { agenteRicercatore, agenteSceneggiatore, agenteRegista, agenteScout } from './scrittura.mjs';
+import webpush from 'web-push';
 
 const QUI = path.dirname(fileURLToPath(import.meta.url));
 const MOTORE = path.resolve(QUI, '..');
@@ -60,6 +61,11 @@ async function agenteVoce(v, scene) {
   let fatto = 0, totale = 0, riusate = 0, nuove = 0;
   const KEY = need('ELEVENLABS_API_KEY');
   const storico = await storicoElevenLabs(KEY, voiceId);
+  let restanti = Infinity;
+  try {
+    const r = await fetch('https://api.elevenlabs.io/v1/user/subscription', { headers: { 'xi-api-key': KEY } });
+    if (r.ok) { const j = await r.json(); restanti = (j.character_limit ?? Infinity) - (j.character_count ?? 0); }
+  } catch { /* se non risponde si prova comunque */ }
   for (const [i, s] of scene.entries()) {
     if (!s.voce?.trim()) continue;
     const nome = `voce/s${String(i + 1).padStart(2, '0')}.mp3`;
@@ -77,8 +83,13 @@ async function agenteVoce(v, scene) {
       const r = await fetch(`https://api.elevenlabs.io/v1/history/${storico.get(s.voce.trim())}/audio`, { headers: { 'xi-api-key': KEY } });
       if (r.ok) { writeFileSync(file, Buffer.from(await r.arrayBuffer())); parole = paroleStimate(s.voce, durataAudio(file)); riusate++; }
     }
-    // 3) registrazione nuova
+    // 3) registrazione nuova (solo se bastano i crediti: meglio fermarsi che rompersi a metà)
+    if (!parole && s.voce.length > restanti) {
+      const e = new Error(`Crediti ElevenLabs finiti: ne restano ${Math.max(0, restanti)} caratteri, ne servono altri. Le parti già registrate sono salvate: quando ricarichi i crediti premi "Riprendi" e si continua da qui senza spendere di nuovo.`);
+      e.crediti = true; throw e;
+    }
     if (!parole) {
+      restanti -= s.voce.length;
       const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}/with-timestamps?output_format=mp3_44100_128`, {
         method: 'POST',
         headers: { 'xi-api-key': KEY, 'Content-Type': 'application/json' },
@@ -695,6 +706,105 @@ async function unisciPezzi(v, quanti) {
   await consegna(v, finale, comp.durationInFrames / comp.fps, fotogrammi, []);
   await fase('approvazione_finale');
   await log('montatore', 'Video pronto: tocca a te guardarlo e approvarlo', 'avviso');
+  await notifica('Nuovo video pronto 🎬', `“${v.titolo}” è montato: guardalo, approvalo o scartalo`);
+}
+
+// ---------- NOTIFICHE SUL TELEFONO (web push). Le chiavi le genera il server la prima volta: la privata non esce mai ----------
+async function chiaviNotifiche() {
+  const { data: priv } = await sb.from('fv_segreti').select('valore').eq('chiave', 'vapid_private').maybeSingle();
+  const { data: pub } = await sb.from('fv_impostazioni').select('valore').eq('chiave', 'notifiche').maybeSingle();
+  if (priv?.valore && pub?.valore?.public_key) return { privateKey: priv.valore, publicKey: pub.valore.public_key };
+  const k = webpush.generateVAPIDKeys();
+  await sb.from('fv_segreti').upsert({ chiave: 'vapid_private', valore: k.privateKey });
+  await sb.from('fv_impostazioni').upsert({ chiave: 'notifiche', valore: { public_key: k.publicKey } });
+  return k;
+}
+async function notifica(titolo, testo, pagina = 'produzioni') {
+  try {
+    const k = await chiaviNotifiche();
+    webpush.setVapidDetails('mailto:mondogossip4@gmail.com', k.publicKey, k.privateKey);
+    const { data: abb } = await sb.from('fv_notifiche').select('*');
+    for (const a of abb || []) {
+      try { await webpush.sendNotification({ endpoint: a.endpoint, keys: a.chiavi }, JSON.stringify({ titolo, testo, pagina })); }
+      catch (e) { if ([404, 410].includes(e.statusCode)) await sb.from('fv_notifiche').delete().eq('id', a.id); }
+    }
+  } catch (e) { console.log('Notifica non inviata:', e.message); }
+}
+
+// ---------- SPESE: ogni giro registra quanto ha speso (serve per il tetto mensile) ----------
+async function registraSpesa(nota) {
+  const usd = costoStimato();
+  if (usd > 0) await sb.from('fv_spese').insert({ video_id: VID || null, voce: 'claude', usd, nota });
+}
+async function spesaDelMese() {
+  const inizio = new Date(); inizio.setUTCDate(1); inizio.setUTCHours(0, 0, 0, 0);
+  const { data } = await sb.from('fv_spese').select('usd').gte('creato_il', inizio.toISOString());
+  return (data || []).reduce((a, x) => a + Number(x.usd), 0);
+}
+
+// ---------- CERVELLO: quando non c'è lavoro in corso decide cosa fare (scout, nuova produzione, oppure niente) ----------
+const COSTO_VIDEO = 3.5; // stima prudente di un video completo
+async function pianifica() {
+  const { data: red } = await sb.from('fv_impostazioni').select('valore').eq('chiave', 'redazione').maybeSingle();
+  const R = { attiva: true, magazzino: 3, budget_mese_usd: 20, idee_minime: 5, ...(red?.valore || {}) };
+  if (!R.attiva) { console.log('Redazione automatica in pausa.'); return; }
+  const { data: canali } = await sb.from('fv_canali').select('*').eq('stato', 'attivo').order('ordine');
+  for (const c of canali || []) {
+    CANALE = c;
+    // le idee seguono il destino del loro video
+    const { data: inProd } = await sb.from('fv_idee').select('id, video_id').eq('stato', 'in_produzione').eq('canale_id', c.id);
+    for (const i of inProd || []) {
+      const { data: vv } = await sb.from('fv_video').select('fase').eq('id', i.video_id).maybeSingle();
+      if (!vv || vv.fase === 'scartato') await sb.from('fv_idee').update({ stato: 'scartata' }).eq('id', i.id);
+      else if (['pronto', 'pubblicato'].includes(vv.fase)) await sb.from('fv_idee').update({ stato: 'fatta' }).eq('id', i.id);
+    }
+    const spesa = await spesaDelMese();
+    const { count: inMagazzino } = await sb.from('fv_video').select('id', { count: 'exact', head: true }).eq('canale_id', c.id).eq('automatico', true).not('fase', 'in', '(pronto,pubblicato,scartato)');
+    console.log(`${c.nome}: magazzino ${inMagazzino}/${R.magazzino}, spesa del mese ${spesa.toFixed(2)}/${R.budget_mese_usd} $`);
+    if (inMagazzino >= R.magazzino) continue;
+
+    // servono idee? lo scout lavora al massimo una volta al giorno
+    const { data: idee } = await sb.from('fv_idee').select('*').eq('canale_id', c.id).in('stato', ['approvata', 'proposta']);
+    if ((idee || []).length < R.idee_minime) {
+      const { data: ultimo } = await sb.from('fv_idee').select('creato_il').eq('canale_id', c.id).eq('origine', 'scout').order('creato_il', { ascending: false }).limit(1);
+      const ieri = Date.now() - 20 * 3600 * 1000;
+      if (!ultimo?.[0] || new Date(ultimo[0].creato_il).getTime() < ieri) {
+        if (spesa + 0.5 > R.budget_mese_usd) { console.log('Budget del mese finito: niente scout'); continue; }
+        await scout(c);
+        return; // un lavoro per giro
+      }
+    }
+    // nuova produzione: prima le idee che Sule ha messo in priorità, poi quelle col punteggio più alto
+    if (spesa + COSTO_VIDEO > R.budget_mese_usd) {
+      const { data: avv } = await sb.from('fv_registro').select('id').eq('agente', 'cervello').like('messaggio', 'Budget del mese%').gte('creato_il', new Date(Date.now() - 24 * 3600 * 1000).toISOString()).limit(1);
+      if (!avv?.length) {
+        await sb.from('fv_registro').insert({ agente: 'cervello', livello: 'avviso', messaggio: `Budget del mese quasi finito (${spesa.toFixed(2)} di ${R.budget_mese_usd} $): mi fermo fino al mese prossimo. Puoi alzarlo nelle Impostazioni.` });
+        await notifica('Agenti in pausa', `Budget del mese raggiunto (${spesa.toFixed(2)} $). Riprendono il 1° del mese, oppure alzalo nelle Impostazioni.`, 'impostazioni');
+      }
+      continue;
+    }
+    const scelta = (idee || []).sort((a, b) => (b.stato === 'approvata') - (a.stato === 'approvata') || (b.punteggio || 0) - (a.punteggio || 0))[0];
+    if (!scelta) continue;
+    const { data: nuovo, error } = await sb.from('fv_video').insert({ titolo: scelta.titolo, argomento: scelta.descrizione, canale_id: c.id, automatico: true, fase: 'ricerca' }).select().single();
+    if (error) { console.log('Nuova produzione non creata:', error.message); return; }
+    await sb.from('fv_idee').update({ stato: 'in_produzione', video_id: nuovo.id }).eq('id', scelta.id);
+    await sb.from('fv_registro').insert({ video_id: nuovo.id, agente: 'cervello', livello: 'info', messaggio: `Nuova produzione automatica: “${scelta.titolo}” (punteggio ${scelta.punteggio || '—'})` });
+    return true; // si parte subito in questo stesso giro
+  }
+}
+
+async function scout(c) {
+  const { data: man } = await sb.from('fv_impostazioni').select('valore').eq('chiave', 'manuale').maybeSingle();
+  const h = { canale: c, manuale: [...(man?.valore?.regole || []), ...(c.manuale || [])] };
+  const { data: v } = await sb.from('fv_video').select('titolo').eq('canale_id', c.id);
+  const { data: i } = await sb.from('fv_idee').select('titolo').eq('canale_id', c.id);
+  const gia = [...(v || []), ...(i || [])].map((x) => x.titolo);
+  await sb.from('fv_registro').insert({ agente: 'cervello', livello: 'info', messaggio: `Scout: cerco storie nuove per ${c.nome}` });
+  try {
+    const nuove = await agenteScout(h, gia);
+    if (nuove.length) await sb.from('fv_idee').insert(nuove.map((x) => ({ titolo: String(x.titolo).slice(0, 120), descrizione: x.descrizione, punteggio: Math.max(1, Math.min(100, Math.round(Number(x.punteggio) || 50))), motivo: x.motivo, stato: 'proposta', origine: 'scout', canale_id: c.id })));
+    await sb.from('fv_registro').insert({ agente: 'cervello', livello: 'ok', messaggio: `Scout: ${nuove.length} storie nuove in Idee (la migliore: “${nuove.sort((a, b) => b.punteggio - a.punteggio)[0]?.titolo || '—'}”)` });
+  } finally { await registraSpesa('Scout storie'); }
 }
 
 // ---------- regia del lavoro (il Cervello di oggi: segue le fasi) ----------
@@ -718,7 +828,13 @@ async function immagini(v, scene) {
 }
 
 async function main() {
-  const { data: lista } = await sb.from('fv_video').select('*').in('fase', FASI_LAVORO).order('aggiornato_il').limit(1);
+  await chiaviNotifiche().catch(() => {});
+  let { data: lista } = await sb.from('fv_video').select('*').in('fase', FASI_LAVORO).order('aggiornato_il').limit(1);
+  if (!lista?.[0]) {
+    const parti = await pianifica();
+    if (!parti) return;
+    ({ data: lista } = await sb.from('fv_video').select('*').in('fase', FASI_LAVORO).order('aggiornato_il').limit(1));
+  }
   let v = lista?.[0];
   if (!v) { console.log('Nessuna produzione da lavorare.'); return; }
   VID = v.id;
@@ -736,10 +852,17 @@ async function main() {
       ripresa = 'copione';
       await fase('copione');
       await agenteSceneggiatore(h, { ...v, ricerca: dossier }, dossier);
-      await fase('approvazione_copione');
-      await log('sceneggiatore', 'Copione pronto: tocca a te leggerlo e approvarlo', 'avviso');
-      await log('sceneggiatore', `Spesa API di questo passaggio: ${costoStimato()} $`);
-      return;
+      if (!v.automatico) {
+        await fase('approvazione_copione');
+        await log('sceneggiatore', 'Copione pronto: tocca a te leggerlo e approvarlo', 'avviso');
+        await log('sceneggiatore', `Spesa API di questo passaggio: ${costoStimato()} $`);
+        await notifica('Copione pronto', `“${v.titolo}”: leggilo e approvalo`);
+        return;
+      }
+      // produzione automatica: si prosegue senza fermarsi
+      await log('cervello', 'Produzione automatica: copione pronto, passo alla regia');
+      await fase('scene');
+      v = (await sb.from('fv_video').select('*').eq('id', VID).single()).data;
     }
 
     // 2) montaggio di un piano già approvato: nessun agente, nessun costo API
@@ -804,8 +927,16 @@ async function main() {
     await salvaMateriali(v, scene);
     await agenteStoryboard(v, scene);
     await sb.from('fv_video').update({ piano: scene, metadati: { ...(v.metadati || {}), spesa_ultimo_giro: costoStimato() } }).eq('id', VID);
+    if (v.automatico && Number(process.env.PEZZI || 0) > 1) {
+      // produzione automatica: si monta subito (il montaggio non costa crediti)
+      await fase('montaggio');
+      await log('cervello', `Storyboard pronto, monto il video. Spesa API: ${costoStimato()} $`);
+      await preparaPezzi(v, structuredClone(scene), Number(process.env.PEZZI));
+      return;
+    }
     await fase('approvazione_storyboard');
     await log('controllo', `Storyboard pronto: guarda le scene, segna quelle da correggere oppure approva il montaggio. Spesa API: ${costoStimato()} $`, 'avviso');
+    await notifica('Storyboard pronto', `“${v.titolo}”: guarda le scene e approva il montaggio`);
   } catch (e) {
     console.error(e);
     const { data: att } = await sb.from('fv_agente_lavoro').select('agente').eq('video_id', VID).eq('stato', 'al_lavoro').limit(1);
@@ -813,8 +944,11 @@ async function main() {
     await agente(chi, { stato: 'errore', errore: String(e.message || e).slice(0, 400) });
     await log(chi, `${e.budget ? '' : 'Errore: '}${String(e.message || e).slice(0, 300)}`, 'errore');
     const { data: cur } = await sb.from('fv_video').select('metadati').eq('id', VID).single();
-    await fase('errore', { errore: `${chi}: ${String(e.message || e).slice(0, 300)}`, metadati: { ...(cur?.metadati || {}), ripresa, budget: !!e.budget } });
+    await fase('errore', { errore: `${chi}: ${String(e.message || e).slice(0, 300)}`, metadati: { ...(cur?.metadati || {}), ripresa: e.crediti ? 'voce' : ripresa, budget: !!e.budget } });
+    await notifica(e.crediti ? 'Crediti ElevenLabs finiti' : e.budget ? 'Budget del video superato' : 'Un agente si è fermato', `“${v.titolo}”: ${String(e.message || e).slice(0, 120)}`);
     process.exitCode = 1;
+  } finally {
+    await registraSpesa(`Giro ${ripresa}`).catch(() => {});
   }
 }
 
