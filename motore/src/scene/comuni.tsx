@@ -90,6 +90,8 @@ export const Sottotitoli: React.FC<{ voce?: string; parole?: Parola[]; durata: n
 
   return (
     <AbsoluteFill style={{ justifyContent: "flex-end", alignItems: "center", paddingBottom: verticale ? 480 : 90 }}>
+      {/* velo scuro morbido dietro le parole: leggibili anche su immagini chiare */}
+      <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: verticale ? "42%" : "30%", background: "linear-gradient(0deg, rgba(0,0,0,0.55) 0%, rgba(0,0,0,0.28) 45%, rgba(0,0,0,0) 100%)", opacity: comparsa }} />
       <div
         style={{
           fontFamily: TEMA.fontTesto,
@@ -99,7 +101,8 @@ export const Sottotitoli: React.FC<{ voce?: string; parole?: Parola[]; durata: n
           textAlign: "center",
           maxWidth: verticale ? 900 : 1400,
           color: TEMA.testo,
-          textShadow: "0 2px 14px rgba(0,0,0,0.85), 0 0 2px rgba(0,0,0,0.9)",
+          textShadow: "0 2px 14px rgba(0,0,0,0.9), 0 0 3px rgba(0,0,0,0.95), 0 1px 1px rgba(0,0,0,0.9)",
+          position: "relative",
           opacity: comparsa,
           transform: `translateY(${(1 - comparsa) * 8}px)`,
           textTransform: verticale ? "uppercase" : "none",
