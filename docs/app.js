@@ -1,0 +1,522 @@
+import { Ufficio } from './ufficio.js';
+
+// Chiave pubblicabile: fatta per stare nel browser. I dati sono protetti dalle regole RLS del database.
+const URL_SB = 'https://pwtevmagvvasteqtdpce.supabase.co';
+const CHIAVE_SB = 'sb_publishable_9nwywHtWMOLkIrtCBafv-Q_IQJ28WbN';
+const sb = window.__SB_MOCK ?? (await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm')).createClient(URL_SB, CHIAVE_SB);
+
+// ---------- utilità ----------
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ora = (d) => new Date(d).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+const attendi = (ms) => new Promise((r) => setTimeout(r, ms));
+const slug = (t) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40) || 'agente';
+const toast = (t) => { const n = document.createElement('div'); n.className = 'toast'; n.textContent = t; document.body.appendChild(n); setTimeout(() => n.remove(), 2400); };
+
+const I = {
+  ufficio: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="12" width="18" height="8" rx="1.5"/><path d="M8 12V9a4 4 0 0 1 8 0v3"/><circle cx="12" cy="5" r="2"/></svg>',
+  produzioni: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="10" rx="1.5"/><rect x="17" y="4" width="4" height="13" rx="1.5"/></svg>',
+  idee: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg>',
+  agenti: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3 20a6 6 0 0 1 12 0"/><circle cx="17.5" cy="9" r="2.4"/><path d="M15.5 14.5A5 5 0 0 1 21 19"/></svg>',
+  impostazioni: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-2.7 1.1V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-2.7-1.1l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.6 1.6 0 0 0 3.6 15H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.1-2.7l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.6 1.6 0 0 0 9.7 4.4V4a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 2.7 1.1l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0 1.1 2.7H21a2 2 0 1 1 0 4h-.1z"/></svg>',
+  play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>',
+  stop: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>',
+  piu: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+};
+
+const FASI = {
+  idea: 'Idea', ricerca: 'Ricerca', copione: 'Copione', approvazione_copione: 'Copione da approvare', scene: 'Scene', voce: 'Voce',
+  immagini: 'Immagini', montaggio: 'Montaggio', controllo: 'Controllo', approvazione_finale: 'Video da approvare',
+  pronto: 'Pronto', pubblicato: 'Pubblicato', errore: 'Errore',
+};
+const COLONNE = [
+  { nome: 'Idee', fasi: ['idea'] },
+  { nome: 'In lavorazione', fasi: ['ricerca', 'copione', 'scene', 'voce', 'immagini', 'montaggio', 'controllo'] },
+  { nome: 'Tocca a te', fasi: ['approvazione_copione', 'approvazione_finale', 'errore'] },
+  { nome: 'Pronti', fasi: ['pronto'] },
+  { nome: 'Pubblicati', fasi: ['pubblicato'] },
+];
+const DOVE = { claude: 'Claude API · Supabase', github: 'GitHub Actions', manuale: 'Manuale' };
+const STATO = { in_attesa: 'In attesa', al_lavoro: 'Al lavoro', fatto: 'Fatto', errore: 'Errore' };
+const chipFase = (f) => `<span class="chip ${['approvazione_copione', 'approvazione_finale'].includes(f) ? '' : f === 'errore' ? 'err' : ['pronto', 'pubblicato'].includes(f) ? 'ok' : f === 'idea' ? 'mute' : 'run'}"><i></i>${FASI[f]}</span>`;
+
+// ---------- stato dell'app ----------
+const S = { utente: null, agenti: [], video: [], lavori: [], pagina: 'ufficio', videoUfficio: null, agenteSel: null, demo: null, feedDemo: [] };
+let ufficio = null, statiPrecedenti = new Map();
+const agente = (c) => S.agenti.find((a) => a.codice === c) || { codice: c, nome: c, ruolo: '', colore: '#888888' };
+
+// ---------- avvio e accesso ----------
+async function avvio() {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return schermataLogin();
+  S.utente = session.user;
+  guscio();
+  await caricaTutto();
+  ascolta();
+  vai(location.hash.slice(1) || 'ufficio');
+}
+
+function schermataLogin() {
+  $('#radice').innerHTML = `
+    <div class="login"><div class="scheda">
+      <h1 class="serif">Fabbrica <span>Video</span></h1>
+      <p>La tua casa di produzione di documentari.</p>
+      <input id="email" type="email" placeholder="Email" autocomplete="username">
+      <input id="password" type="password" placeholder="Password" autocomplete="current-password">
+      <button class="btn oro" style="width:100%;justify-content:center;margin-top:6px" id="entra">Entra</button>
+      <div class="errore" id="err"></div>
+    </div></div>`;
+  const entra = async () => {
+    $('#err').textContent = '';
+    const { error } = await sb.auth.signInWithPassword({ email: $('#email').value.trim(), password: $('#password').value });
+    if (error) return ($('#err').textContent = 'Email o password non corrette.');
+    avvio();
+  };
+  $('#entra').onclick = entra;
+  $('#password').onkeydown = (e) => e.key === 'Enter' && entra();
+}
+
+function guscio() {
+  const voci = [['ufficio', 'Ufficio'], ['produzioni', 'Produzioni'], ['idee', 'Idee'], ['agenti', 'Agenti'], ['impostazioni', 'Impostazioni']];
+  $('#radice').innerHTML = `
+    <div class="app">
+      <aside>
+        <div class="marchio serif">Fabbrica <span>Video</span><small>CASA DI PRODUZIONE</small></div>
+        <nav class="nav">${voci.map(([k, t]) => `<button data-p="${k}">${I[k]}<span>${t}</span>${k === 'produzioni' ? '<b class="conta nascosto" id="contaTuo"></b>' : ''}</button>`).join('')}</nav>
+        <div class="utente"><div class="av">${esc(S.utente.email[0].toUpperCase())}</div><div>${esc(S.utente.email)}</div><button class="btn sm ghost" id="esci" title="Esci">Esci</button></div>
+      </aside>
+      <main id="pagina"></main>
+    </div>`;
+  $$('.nav button').forEach((b) => (b.onclick = () => vai(b.dataset.p)));
+  $('#esci').onclick = async () => { await sb.auth.signOut(); location.hash = ''; location.reload(); };
+  window.onhashchange = () => { const p = location.hash.slice(1); if (p && p !== S.pagina) vai(p); };
+}
+
+function vai(p) {
+  if (!PAGINE[p]) p = 'ufficio';
+  if (S.pagina === 'ufficio' && p !== 'ufficio') fermaDemo();
+  S.pagina = p;
+  history.replaceState(null, '', '#' + p);
+  $$('.nav button').forEach((b) => b.classList.toggle('on', b.dataset.p === p));
+  PAGINE[p]();
+}
+
+// ---------- dati ----------
+async function caricaTutto() {
+  const [a, v, l] = await Promise.all([
+    sb.from('fv_agenti').select('*').order('ordine'),
+    sb.from('fv_video').select('*').order('creato_il', { ascending: false }),
+    sb.from('fv_agente_lavoro').select('*').order('ordine'),
+  ]);
+  if (v.error) { $('#pagina').innerHTML = '<div class="vuoto">Questo account non ha accesso alla Fabbrica.</div>'; return; }
+  S.agenti = a.data || []; S.video = v.data || []; S.lavori = l.data || [];
+  const tuo = S.video.filter((x) => ['approvazione_copione', 'approvazione_finale', 'errore'].includes(x.fase)).length;
+  const c = $('#contaTuo'); if (c) { c.textContent = tuo; c.classList.toggle('nascosto', !tuo); }
+}
+
+function ascolta() {
+  sb.channel('fabbrica')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'fv_video' }, async () => { await caricaTutto(); aggiorna(); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'fv_agenti' }, async () => { await caricaTutto(); if (S.pagina === 'ufficio') PAGINE.ufficio(); else aggiorna(); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'fv_agente_lavoro' }, (p) => {
+      const n = p.new; if (!n?.id) return;
+      const i = S.lavori.findIndex((x) => x.id === n.id); i >= 0 ? (S.lavori[i] = n) : S.lavori.push(n);
+      aggiorna();
+    })
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'fv_registro' }, (p) => {
+      if (S.pagina === 'ufficio' && p.new.video_id === S.videoUfficio && !S.demo) {
+        ufficio?.fumetto(p.new.agente, p.new.messaggio);
+        caricaFeed();
+      }
+      if ($('.cassetto')) apriVideo($('.cassetto').dataset.id);
+    })
+    .subscribe();
+}
+
+function aggiorna() {
+  if (S.pagina === 'ufficio') applicaStati();
+  if (S.pagina === 'produzioni') PAGINE.produzioni();
+  if ($('.cassetto')) apriVideo($('.cassetto').dataset.id);
+}
+
+// ---------- finestre ----------
+function modale(html, monta) {
+  const v = document.createElement('div');
+  v.className = 'velo';
+  v.innerHTML = `<div class="modale">${html}</div>`;
+  document.body.appendChild(v);
+  const chiudi = () => v.remove();
+  v.addEventListener('mousedown', (e) => e.target === v && chiudi());
+  $$('[data-chiudi]', v).forEach((b) => (b.onclick = chiudi));
+  monta?.(v, chiudi);
+  $('input,textarea', v)?.focus();
+  return chiudi;
+}
+
+// =====================================================================
+// UFFICIO
+// =====================================================================
+function videoAttivi() { return S.video.filter((v) => v.fase !== 'pubblicato'); }
+
+function paginaUfficio() {
+  if (!S.videoUfficio || !S.video.find((v) => v.id === S.videoUfficio)) {
+    const inCorso = S.video.find((v) => !['idea', 'pronto', 'pubblicato'].includes(v.fase));
+    S.videoUfficio = (inCorso || videoAttivi()[0])?.id || null;
+  }
+  const v = S.video.find((x) => x.id === S.videoUfficio);
+  $('#pagina').innerHTML = `
+    <div class="testa-pag">
+      <div><h1 class="serif">L'Ufficio</h1><p>Guarda gli agenti lavorare in tempo reale. Clicca su una scrivania per sapere cosa fa.</p></div>
+    </div>
+    <div class="ufficio-wrap">
+      <div>
+        <div class="palco">
+          <div class="palco-barra">
+            <select id="selVideo">${videoAttivi().map((x) => `<option value="${x.id}" ${x.id === S.videoUfficio ? 'selected' : ''}>${esc(x.titolo)}</option>`).join('') || '<option value="">Nessuna produzione</option>'}</select>
+            <span id="faseUff">${v ? chipFase(v.fase) : ''}</span>
+            <div class="dx">
+              ${v ? '<button class="btn sm" id="apriVid">Scheda video</button>' : ''}
+              <button class="btn sm ${S.demo ? '' : 'oro'}" id="demo">${S.demo ? I.stop + ' Ferma simulazione' : I.play + ' Simula una produzione'}</button>
+            </div>
+          </div>
+          <div id="scena"></div>
+        </div>
+        <div class="attivita"><div class="sezione" style="margin-bottom:10px">Attività</div><div class="feed" id="feed"></div></div>
+      </div>
+      <div class="lato" id="lato"></div>
+    </div>`;
+  ufficio = new Ufficio($('#scena'), { onSeleziona: (c) => { S.agenteSel = c; ufficio.evidenzia(c); disegnaLato(); } });
+  ufficio.imposta(S.agenti.filter((a) => a.attivo));
+  statiPrecedenti = new Map();
+  if (S.agenteSel) ufficio.evidenzia(S.agenteSel);
+  $('#selVideo').onchange = (e) => { fermaDemo(); S.videoUfficio = e.target.value; paginaUfficio(); };
+  $('#demo').onclick = () => (S.demo ? fermaDemo() : avviaDemo());
+  $('#apriVid') && ($('#apriVid').onclick = () => apriVideo(S.videoUfficio));
+  applicaStati(true);
+  caricaFeed();
+  disegnaLato();
+}
+
+function applicaStati(iniziale = false) {
+  if (!ufficio || S.demo) return;
+  const v = S.video.find((x) => x.id === S.videoUfficio);
+  $('#faseUff') && ($('#faseUff').innerHTML = v ? chipFase(v.fase) : '');
+  const righe = S.lavori.filter((l) => l.video_id === S.videoUfficio);
+  let finito = null, partito = null;
+  for (const a of S.agenti) {
+    const r = righe.find((x) => x.agente === a.codice);
+    const stato = r?.stato || 'in_attesa';
+    const prima = statiPrecedenti.get(a.codice);
+    if (!iniziale && prima === 'al_lavoro' && stato === 'fatto') finito = a.codice;
+    if (!iniziale && prima !== 'al_lavoro' && stato === 'al_lavoro') partito = a.codice;
+    statiPrecedenti.set(a.codice, stato);
+    ufficio.stato(a.codice, { stato, progresso: r?.progresso || 0, messaggio: stato === 'errore' ? r?.errore : undefined });
+  }
+  if (finito && partito && finito !== partito) ufficio.consegna(finito, partito);
+  if (S.agenteSel) disegnaLato();
+}
+
+async function caricaFeed() {
+  const f = $('#feed'); if (!f) return;
+  let righe;
+  if (S.demo) righe = S.feedDemo;
+  else if (!S.videoUfficio) righe = [];
+  else ({ data: righe } = await sb.from('fv_registro').select('*').eq('video_id', S.videoUfficio).order('creato_il', { ascending: false }).limit(80));
+  f.innerHTML = (righe || []).map((r) => `<div class="r"><span class="ora">${ora(r.creato_il)}</span><span><span class="chi" style="color:${agente(r.agente).colore}">${esc(agente(r.agente).nome)}</span><span class="${r.livello}">${esc(r.messaggio)}</span></span></div>`).join('')
+    || `<div class="vuoto" style="padding:22px">${S.videoUfficio ? 'Nessuna attività per questa produzione.' : 'Crea una produzione o premi “Simula una produzione”.'}</div>`;
+}
+
+function disegnaLato() {
+  const l = $('#lato'); if (!l) return;
+  if (!S.agenteSel) {
+    l.innerHTML = `
+      <div class="sezione">Come funziona</div>
+      <h3 class="serif">La squadra</h3>
+      <p class="desc">Ogni scrivania è un agente con un compito preciso. Quando finisce, si alza e porta la cartella al collega successivo. Tu intervieni solo quando la produzione arriva in <b>Tocca a te</b>.</p>
+      <div class="kv">${S.agenti.filter((a) => a.attivo).map((a) => `<span style="color:${a.colore}">●</span><div><b>${esc(a.nome)}</b> · <span style="color:var(--mute)">${esc(a.ruolo)}</span></div>`).join('')}</div>
+      <button class="btn sm" id="vaiAgenti">${I.piu} Aggiungi un agente</button>`;
+    $('#vaiAgenti').onclick = () => vai('agenti');
+    return;
+  }
+  const a = agente(S.agenteSel);
+  const r = S.lavori.find((x) => x.video_id === S.videoUfficio && x.agente === a.codice);
+  const stato = S.demo ? S.demo.stati[a.codice] || 'in_attesa' : r?.stato || 'in_attesa';
+  const mess = S.demo ? S.feedDemo.filter((x) => x.agente === a.codice).slice(0, 8) : null;
+  l.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center"><div class="sezione">Agente</div><button class="btn sm ghost" id="chiudiLato">Chiudi</button></div>
+    <div style="display:flex;gap:12px;align-items:center"><div style="width:46px;height:46px;border-radius:14px;background:${a.colore}33;color:${a.colore};display:grid;place-items:center;font-weight:800;font-size:18px">${esc(a.nome[0])}</div>
+      <div><h3 class="serif">${esc(a.nome)}</h3><div class="ruolo">${esc(a.ruolo)}</div></div></div>
+    <p class="desc">${esc(a.descrizione || '')}</p>
+    <div class="kv">
+      <span>Stato</span><div>${STATO[stato]}${stato === 'al_lavoro' && r ? ` · ${r.progresso}%` : ''}</div>
+      <span>Lavora su</span><div>${esc(DOVE[a.dove_gira] || a.dove_gira)}</div>
+      <span>Posizione</span><div>${a.ordine}° nella catena</div>
+      ${r?.iniziato_il ? `<span>Iniziato</span><div>${ora(r.iniziato_il)}</div>` : ''}
+      ${r?.finito_il ? `<span>Finito</span><div>${ora(r.finito_il)}</div>` : ''}
+    </div>
+    ${r?.errore ? `<div class="avviso" style="color:var(--err);border-color:var(--err);background:#2a1512">${esc(r.errore)}</div>` : ''}
+    <div class="sezione">Ultimi messaggi</div>
+    <div class="feed" id="feedAg">${mess ? mess.map((m) => `<div class="r"><span class="ora">${ora(m.creato_il)}</span><span class="${m.livello}">${esc(m.messaggio)}</span></div>`).join('') || '<div style="color:var(--mute);font-size:13px">Ancora niente.</div>' : '<div style="color:var(--mute);font-size:13px">Carico…</div>'}</div>`;
+  $('#chiudiLato').onclick = () => { S.agenteSel = null; ufficio.evidenzia(null); disegnaLato(); };
+  if (!mess && S.videoUfficio) sb.from('fv_registro').select('*').eq('video_id', S.videoUfficio).eq('agente', a.codice).order('creato_il', { ascending: false }).limit(8).then(({ data }) => {
+    const f = $('#feedAg'); if (f) f.innerHTML = (data || []).map((m) => `<div class="r"><span class="ora">${ora(m.creato_il)}</span><span class="${m.livello}">${esc(m.messaggio)}</span></div>`).join('') || '<div style="color:var(--mute);font-size:13px">Ancora niente.</div>';
+  });
+}
+
+// ---------- simulazione (solo visiva, non scrive nel database) ----------
+const COPIONI_DEMO = {
+  ricercatore: ['Cerco fonti sulla storia…', 'Trovate 14 fonti affidabili', 'Verifico date e luoghi', 'Dossier pronto: 22 fatti chiave'],
+  sceneggiatore: ['Leggo il dossier', 'Scrivo il gancio dei primi 30 secondi', 'Atto 2: la svolta', 'Copione pronto: 2.340 parole, 15 minuti'],
+  regista: ['Divido il copione in scene', 'Scena 12: mappa animata Alba → Germania', 'Scelgo la musica per ogni atto', '68 scene e 3 momenti per gli Short'],
+  voce: ['Genero la voce del narratore', 'Capitolo 2 di 4', 'Allineo le parole ai sottotitoli', 'Voce pronta: 15 min 12 s'],
+  archivista: ["Cerco foto d'archivio", 'Scaricate 18 foto su 41', 'Controllo le licenze', '41 immagini e 9 filmati pronti'],
+  montatore: ['Preparo le grafiche', 'Montaggio 34%', 'Montaggio 78%', 'Video lungo e 3 Short esportati'],
+  controllo: ['Guardo il video a velocità doppia', 'Controllo date e nomi', 'Tutto corretto: video approvato'],
+};
+
+async function avviaDemo() {
+  const lista = S.agenti.filter((a) => a.attivo);
+  if (!lista.length) return;
+  const id = Symbol();
+  S.demo = { id, stati: {} };
+  S.feedDemo = [];
+  paginaUfficio();
+  const vivo = () => S.demo?.id === id;
+  const log = (c, m, livello = 'info') => { S.feedDemo.unshift({ agente: c, messaggio: m, livello, creato_il: new Date().toISOString() }); caricaFeed(); if (S.agenteSel === c) disegnaLato(); };
+  lista.forEach((a) => ufficio.stato(a.codice, { stato: 'in_attesa' }));
+  let rifatto = false;
+  for (let i = 0; i < lista.length && vivo(); i++) {
+    const a = lista[i];
+    const frasi = COPIONI_DEMO[a.codice] || ['Ricevo il lavoro', 'Al lavoro…', 'Fatto'];
+    S.demo.stati[a.codice] = 'al_lavoro';
+    for (let k = 0; k < frasi.length && vivo(); k++) {
+      const p = Math.round(((k + 1) / frasi.length) * 100);
+      const ultima = k === frasi.length - 1;
+      ufficio.stato(a.codice, { stato: 'al_lavoro', progresso: ultima ? 100 : p, messaggio: frasi[k] });
+      log(a.codice, frasi[k], ultima ? 'ok' : 'info');
+      await attendi(ultima ? 900 : 1500);
+      // una volta il Controllo trova un errore e rimanda al Montatore
+      if (a.codice === 'controllo' && k === 1 && !rifatto && lista.some((x) => x.codice === 'montatore')) {
+        rifatto = true;
+        ufficio.stato('controllo', { stato: 'errore', messaggio: 'Scena 14: la data è sbagliata' });
+        log('controllo', 'Scena 14: la data è sbagliata, rimando al Montatore', 'errore');
+        await attendi(1600); if (!vivo()) return;
+        await ufficio.consegna('controllo', 'montatore');
+        ufficio.stato('montatore', { stato: 'al_lavoro', progresso: 50, messaggio: 'Correggo la scena 14' });
+        log('montatore', 'Correggo la scena 14');
+        await attendi(1800); if (!vivo()) return;
+        ufficio.stato('montatore', { stato: 'fatto', messaggio: 'Scena 14 corretta' });
+        log('montatore', 'Scena 14 corretta', 'ok');
+        await ufficio.consegna('montatore', 'controllo');
+        ufficio.stato('controllo', { stato: 'al_lavoro', progresso: 60, messaggio: 'Ricontrollo la scena 14' });
+        await attendi(1200);
+      }
+    }
+    if (!vivo()) return;
+    S.demo.stati[a.codice] = 'fatto';
+    ufficio.stato(a.codice, { stato: 'fatto' });
+    setTimeout(() => vivo() && ufficio.fumetto(a.codice, null), 1600);
+    if (lista[i + 1]) await ufficio.consegna(a.codice, lista[i + 1].codice);
+  }
+  if (vivo()) { log(lista.at(-1).codice, 'Produzione completata: tocca a te approvare il video', 'avviso'); toast('Simulazione completata'); }
+}
+
+function fermaDemo() {
+  if (!S.demo) return;
+  S.demo = null; S.feedDemo = [];
+  if (S.pagina === 'ufficio' && $('#scena')) paginaUfficio();
+}
+
+// =====================================================================
+// PRODUZIONI
+// =====================================================================
+function paginaProduzioni() {
+  $('#pagina').innerHTML = `
+    <div class="testa-pag"><div><h1 class="serif">Produzioni</h1><p>Tutti i video, dalla prima idea alla pubblicazione.</p></div>
+      <div class="dx"><button class="btn oro" id="nuovo">${I.piu} Nuovo video</button></div></div>
+    <div class="colonne">${COLONNE.map((c) => {
+      const lista = S.video.filter((x) => c.fasi.includes(x.fase));
+      return `<div class="col"><h3>${c.nome}<span>${lista.length}</span></h3>${lista.map((x) => {
+        const ag = S.lavori.filter((l) => l.video_id === x.id).sort((a, b) => a.ordine - b.ordine);
+        const att = ag.find((l) => l.stato === 'al_lavoro');
+        return `<div class="card" data-id="${x.id}"><b>${esc(x.titolo)}</b>${chipFase(x.fase)}
+          <div class="tacche">${ag.map((a) => `<i class="${a.stato}" title="${esc(agente(a.agente).nome)}"></i>`).join('')}</div>
+          ${att ? `<div class="sub">${esc(agente(att.agente).nome)} al lavoro · ${att.progresso}%</div>` : ''}</div>`;
+      }).join('') || '<div style="color:var(--mute2);font-size:13px;padding:4px">Vuoto</div>'}</div>`;
+    }).join('')}</div>`;
+  $('#nuovo').onclick = nuovoVideo;
+  $$('.card').forEach((c) => (c.onclick = () => apriVideo(c.dataset.id)));
+}
+
+function nuovoVideo(prefill = {}) {
+  modale(`
+    <h2 class="serif">Nuova produzione</h2>
+    <label>Titolo di lavoro</label><input id="t" placeholder="Es. La storia di Ferrero" value="${esc(prefill.titolo || '')}">
+    <label>Azienda, brand o persona</label><input id="a" placeholder="Es. Ferrero, Michele Ferrero" value="${esc(prefill.argomento || '')}">
+    <div class="azioni"><button class="btn" data-chiudi>Annulla</button><button class="btn oro" id="ok">Crea</button></div>`,
+  (v, chiudi) => {
+    $('#ok', v).onclick = async () => {
+      const titolo = $('#t', v).value.trim(); if (!titolo) return $('#t', v).focus();
+      const { data, error } = await sb.from('fv_video').insert({ titolo, argomento: $('#a', v).value.trim() || null }).select().single();
+      if (error) return toast('Errore: ' + error.message);
+      chiudi(); await caricaTutto(); aggiorna(); apriVideo(data.id); toast('Produzione creata');
+      prefill.dopo?.(data);
+    };
+  });
+}
+
+async function apriVideo(id) {
+  const v = S.video.find((x) => x.id === id); if (!v) return $('.cassetto')?.remove();
+  const ag = S.lavori.filter((l) => l.video_id === v.id).sort((a, b) => a.ordine - b.ordine);
+  let c = $('.cassetto');
+  if (!c) { c = document.createElement('div'); c.className = 'cassetto'; document.body.appendChild(c); }
+  c.dataset.id = id;
+  const azioni = {
+    idea: '<button class="btn oro" data-fase="ricerca">Avvia produzione</button>',
+    approvazione_copione: '<button class="btn oro" data-fase="scene">Approva copione e continua</button><button class="btn" data-fase="copione">Rifai il copione</button>',
+    approvazione_finale: '<button class="btn oro" data-fase="pronto">Approva il video</button><button class="btn" data-fase="montaggio">Rimonta</button>',
+    pronto: '<button class="btn oro" data-fase="pubblicato">Segna come pubblicato</button>',
+    errore: '<button class="btn oro" data-fase="ricerca">Riprova da capo</button>',
+  }[v.fase] || '';
+  const file = Object.entries(v.output || {}).map(([k, u]) => `<a class="btn sm" href="${esc(u)}" target="_blank" rel="noopener">${esc(k)}</a>`).join(' ');
+  const scritto = $('#copione', c)?.value;
+  c.innerHTML = `
+    <button class="btn sm chiudi" id="chiudiC">Chiudi</button>
+    <div class="sezione">Produzione</div>
+    <h1 class="serif" style="margin:6px 0 8px;font-size:32px">${esc(v.titolo)}</h1>
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">${chipFase(v.fase)}<span style="color:var(--mute)">${esc(v.argomento || '')}</span></div>
+    <div class="tappe">${ag.map((a) => `<div class="${a.stato}"><i></i>${esc(agente(a.agente).nome)}</div>`).join('')}</div>
+    ${v.errore ? `<div class="avviso" style="color:var(--err);border-color:var(--err);background:#2a1512;margin-bottom:14px">${esc(v.errore)}</div>` : ''}
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:18px">${azioni}<button class="btn" id="guarda">${I.ufficio} Guarda nell'Ufficio</button><button class="btn ghost rosso" id="elimina" style="margin-left:auto">Elimina</button></div>
+    <div class="box"><h4>Copione</h4>
+      <textarea id="copione" style="min-height:240px" placeholder="Il copione arriverà dallo Sceneggiatore…">${esc(scritto ?? v.copione ?? '')}</textarea>
+      <h4 style="margin-top:16px">La tua frase personale</h4>
+      <textarea id="frase" style="min-height:70px" placeholder="Un tuo commento o un'opinione sulla storia: rende il video autentico">${esc(v.frase_sule || '')}</textarea>
+      <div style="margin-top:12px"><button class="btn" id="salva">Salva</button></div></div>
+    ${file ? `<div class="box" style="margin-top:16px"><h4>File pronti</h4>${file}</div>` : ''}
+    ${v.metadati ? `<div class="box" style="margin-top:16px"><h4>Titolo, descrizione e tag</h4><pre style="white-space:pre-wrap;margin:0">${esc(JSON.stringify(v.metadati, null, 2))}</pre></div>` : ''}`;
+  $('#chiudiC', c).onclick = () => c.remove();
+  $('#guarda', c).onclick = () => { c.remove(); S.videoUfficio = v.id; vai('ufficio'); };
+  const salva = () => sb.from('fv_video').update({ copione: $('#copione', c).value, frase_sule: $('#frase', c).value }).eq('id', v.id);
+  $('#salva', c).onclick = async () => { const { error } = await salva(); toast(error ? 'Errore nel salvataggio' : 'Salvato'); };
+  $('#elimina', c).onclick = () => modale(`<h2 class="serif">Eliminare “${esc(v.titolo)}”?</h2><p style="color:var(--mute)">Si cancellano anche il lavoro degli agenti e il registro. Non si può annullare.</p><div class="azioni"><button class="btn" data-chiudi>Annulla</button><button class="btn oro" id="si">Elimina</button></div>`,
+    (m, chiudi) => ($('#si', m).onclick = async () => { await sb.from('fv_video').delete().eq('id', v.id); chiudi(); c.remove(); await caricaTutto(); aggiorna(); toast('Produzione eliminata'); }));
+  $$('[data-fase]', c).forEach((b) => (b.onclick = async () => {
+    if (b.dataset.fase === 'scene') await salva();
+    await sb.from('fv_video').update({ fase: b.dataset.fase, errore: null }).eq('id', v.id);
+    await caricaTutto(); aggiorna();
+  }));
+}
+
+// =====================================================================
+// IDEE
+// =====================================================================
+async function paginaIdee() {
+  $('#pagina').innerHTML = `
+    <div class="testa-pag"><div><h1 class="serif">Idee</h1><p>Le storie da raccontare. Il Ricercatore ne proporrà di nuove; intanto puoi aggiungerle tu.</p></div>
+      <div class="dx"><button class="btn oro" id="nuova">${I.piu} Nuova idea</button></div></div>
+    <div id="lista"><div class="vuoto">Carico…</div></div>`;
+  $('#nuova').onclick = () => modale(`
+    <h2 class="serif">Nuova idea</h2>
+    <label>Storia</label><input id="t" placeholder="Es. Come è nata Zara">
+    <label>Perché funziona</label><textarea id="d" placeholder="Cosa la rende interessante, il colpo di scena…"></textarea>
+    <div class="azioni"><button class="btn" data-chiudi>Annulla</button><button class="btn oro" id="ok">Salva</button></div>`,
+  (m, chiudi) => ($('#ok', m).onclick = async () => {
+    const titolo = $('#t', m).value.trim(); if (!titolo) return;
+    await sb.from('fv_idee').insert({ titolo, descrizione: $('#d', m).value.trim() || null }); chiudi(); paginaIdee();
+  }));
+  const { data } = await sb.from('fv_idee').select('*').neq('stato', 'scartata').order('creato_il', { ascending: false });
+  $('#lista').innerHTML = (data || []).map((i) => `
+    <div class="idea"><div><b>${esc(i.titolo)}</b>${i.descrizione ? `<p>${esc(i.descrizione)}</p>` : ''}</div>
+      ${i.stato === 'proposta' ? `<button class="btn oro sm" data-ok="${i.id}">Produci</button><button class="btn sm ghost" data-no="${i.id}">Scarta</button>` : '<span class="chip ok"><i></i>In produzione</span>'}
+    </div>`).join('') || '<div class="vuoto">Nessuna idea ancora.</div>';
+  $$('[data-ok]').forEach((b) => (b.onclick = () => {
+    const i = data.find((x) => x.id === b.dataset.ok);
+    nuovoVideo({ titolo: i.titolo, argomento: i.descrizione, dopo: async (v) => { await sb.from('fv_idee').update({ stato: 'approvata', video_id: v.id }).eq('id', i.id); } });
+  }));
+  $$('[data-no]').forEach((b) => (b.onclick = async () => { await sb.from('fv_idee').update({ stato: 'scartata' }).eq('id', b.dataset.no); paginaIdee(); }));
+}
+
+// =====================================================================
+// AGENTI
+// =====================================================================
+function paginaAgenti() {
+  $('#pagina').innerHTML = `
+    <div class="testa-pag"><div><h1 class="serif">Agenti</h1><p>La squadra. Ogni agente nuovo ha una scrivania nell'Ufficio e lavora nelle prossime produzioni.</p></div>
+      <div class="dx"><button class="btn oro" id="nuovo">${I.piu} Nuovo agente</button></div></div>
+    <div class="griglia-ag">${S.agenti.map((a) => `
+      <div class="ag ${a.attivo ? '' : 'spento'}" style="--c:${a.colore}">
+        <div class="top"><div class="av">${a.ordine}</div><div><h4>${esc(a.nome)}</h4><div class="ruolo">${esc(a.ruolo)}</div></div>
+          <button class="interr ${a.attivo ? 'on' : ''}" data-attiva="${a.codice}" title="${a.attivo ? 'Attivo' : 'Spento'}" aria-label="Attiva o spegni"></button></div>
+        <p>${esc(a.descrizione || '')}</p>
+        <div class="piede"><span class="chip mute">${esc(DOVE[a.dove_gira])}</span><button class="btn sm ghost" data-mod="${a.codice}" style="margin-left:auto">Modifica</button></div>
+      </div>`).join('')}</div>
+    <div class="avviso" style="margin-top:18px">Un agente nuovo compare subito nell'Ufficio e nelle prossime produzioni. Per farlo lavorare davvero serve il suo programma: lo scriviamo insieme quando lo crei.</div>`;
+  $('#nuovo').onclick = () => schedaAgente();
+  $$('[data-mod]').forEach((b) => (b.onclick = () => schedaAgente(agente(b.dataset.mod))));
+  $$('[data-attiva]').forEach((b) => (b.onclick = async () => {
+    const a = agente(b.dataset.attiva);
+    await sb.from('fv_agenti').update({ attivo: !a.attivo }).eq('codice', a.codice);
+    await caricaTutto(); paginaAgenti();
+  }));
+}
+
+function schedaAgente(a = null) {
+  const nuovo = !a;
+  const colori = ['#5b9bd5', '#c77dba', '#d4a24c', '#e07b53', '#5fb37a', '#7c8cf0', '#4fb8b0', '#e0c35a', '#d0634e'];
+  const posizioni = S.agenti.map((x) => `<option value="${x.ordine + 1}">Dopo ${esc(x.nome)}</option>`).join('');
+  modale(`
+    <h2 class="serif">${nuovo ? 'Nuovo agente' : 'Modifica ' + esc(a.nome)}</h2>
+    <div class="riga"><div><label>Nome</label><input id="n" value="${esc(a?.nome || '')}" placeholder="Es. Traduttore"></div>
+      <div><label>Ruolo in breve</label><input id="r" value="${esc(a?.ruolo || '')}" placeholder="Es. Traduce i sottotitoli"></div></div>
+    <label>Cosa fa, nel dettaglio</label><textarea id="d" placeholder="Descrivi il compito come lo spiegheresti a un collaboratore">${esc(a?.descrizione || '')}</textarea>
+    <div class="riga">
+      <div><label>Posizione nella catena</label><select id="o">${nuovo ? `<option value="1">All'inizio</option>${posizioni}` : `<option value="${a.ordine}">${a.ordine}° (attuale)</option>`}</select></div>
+      <div><label>Lavora su</label><select id="g">${Object.entries(DOVE).map(([k, t]) => `<option value="${k}" ${a?.dove_gira === k ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+    </div>
+    <label>Colore</label><div style="display:flex;gap:8px;flex-wrap:wrap" id="col">${colori.map((c) => `<button type="button" data-c="${c}" style="width:30px;height:30px;border-radius:9px;border:2px solid ${c === (a?.colore || colori[0]) ? '#fff' : 'transparent'};background:${c}"></button>`).join('')}</div>
+    <div class="azioni"><button class="btn" data-chiudi>Annulla</button><button class="btn oro" id="ok">${nuovo ? 'Assumi agente' : 'Salva'}</button></div>`,
+  (m, chiudi) => {
+    let colore = a?.colore || colori[0];
+    if (nuovo) $('#o', m).value = String(Math.max(0, ...S.agenti.map((x) => x.ordine)) + 1);
+    $$('[data-c]', m).forEach((b) => (b.onclick = () => { colore = b.dataset.c; $$('[data-c]', m).forEach((x) => (x.style.borderColor = x === b ? '#fff' : 'transparent')); }));
+    $('#ok', m).onclick = async () => {
+      const nome = $('#n', m).value.trim(), ruolo = $('#r', m).value.trim();
+      if (!nome || !ruolo) return toast('Servono nome e ruolo');
+      const dati = { nome, ruolo, descrizione: $('#d', m).value.trim() || null, dove_gira: $('#g', m).value, colore };
+      let error;
+      if (nuovo) {
+        let codice = slug(nome); if (S.agenti.some((x) => x.codice === codice)) codice += '_' + Date.now().toString(36).slice(-3);
+        const ordine = Number($('#o', m).value);
+        for (const x of [...S.agenti].filter((x) => x.ordine >= ordine).sort((p, q) => q.ordine - p.ordine)) await sb.from('fv_agenti').update({ ordine: x.ordine + 1 }).eq('codice', x.codice);
+        ({ error } = await sb.from('fv_agenti').insert({ ...dati, codice, ordine }));
+      } else ({ error } = await sb.from('fv_agenti').update(dati).eq('codice', a.codice));
+      if (error) return toast('Errore: ' + error.message);
+      chiudi(); await caricaTutto(); paginaAgenti(); toast(nuovo ? `${nome} è entrato in squadra` : 'Salvato');
+    };
+  });
+}
+
+// =====================================================================
+// IMPOSTAZIONI
+// =====================================================================
+const ETICHETTE = { canale: 'Canale', formato: 'Formato dei video', voce: 'Voce narrante', lingua: 'Lingua', nicchia: 'Nicchia', principio: 'Principio guida', durata_min: 'Durata minima (min)', durata_max: 'Durata massima (min)', short_per_video: 'Short per video', video_a_settimana: 'Video a settimana', provider: 'Servizio', voice_id: 'ID voce ElevenLabs' };
+async function paginaImpostazioni() {
+  $('#pagina').innerHTML = `<div class="testa-pag"><div><h1 class="serif">Impostazioni</h1><p>Le regole della casa di produzione.</p></div></div><div id="imp"><div class="vuoto">Carico…</div></div>
+    <div class="avviso" style="margin-top:18px">Le chiavi segrete (ElevenLabs, Pexels, Claude) non si scrivono qui: vanno nei Secrets di GitHub e di Supabase, dove nessuno può leggerle.</div>`;
+  const { data } = await sb.from('fv_impostazioni').select('*').order('chiave');
+  $('#imp').innerHTML = (data || []).map((s) => `
+    <div class="box" style="margin-bottom:14px" data-k="${esc(s.chiave)}"><h4>${esc(ETICHETTE[s.chiave] || s.chiave)}</h4>
+      <div class="campi">${Object.entries(s.valore || {}).map(([k, v]) => `<div><label>${esc(ETICHETTE[k] || k)}</label><input data-campo="${esc(k)}" data-tipo="${typeof v}" value="${esc(v ?? '')}"></div>`).join('')}</div>
+      <div style="margin-top:12px"><button class="btn sm" data-salva>Salva</button></div></div>`).join('');
+  $$('[data-salva]').forEach((b) => (b.onclick = async () => {
+    const box = b.closest('[data-k]'); const valore = {};
+    $$('[data-campo]', box).forEach((i) => { const t = i.dataset.tipo, x = i.value.trim(); valore[i.dataset.campo] = t === 'number' ? Number(x) : t === 'boolean' ? x === 'true' : x === '' ? null : x; });
+    const { error } = await sb.from('fv_impostazioni').update({ valore }).eq('chiave', box.dataset.k);
+    toast(error ? 'Errore nel salvataggio' : 'Salvato');
+  }));
+}
+
+const PAGINE = { ufficio: paginaUfficio, produzioni: paginaProduzioni, idee: paginaIdee, agenti: paginaAgenti, impostazioni: paginaImpostazioni };
+avvio();

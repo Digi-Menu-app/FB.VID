@@ -1,0 +1,216 @@
+:root{
+  --bg:#0a0a0c; --pan:#121215; --pan2:#18181c; --pan3:#1f1f24; --line:#26262c; --line2:#33333a;
+  --txt:#f4efe6; --mute:#9a958c; --mute2:#6f6b64;
+  --oro:#d4a24c; --oro2:#8a6424; --ok:#5fb37a; --run:#5b9bd5; --err:#d0634e;
+  --r:14px; --side:232px;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--txt);font:14px/1.45 Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+button{font:inherit;cursor:pointer;color:inherit}
+input,textarea,select{font:inherit;color:var(--txt);background:var(--pan2);border:1px solid var(--line2);border-radius:10px;padding:10px 12px;width:100%;outline:none;transition:border-color .15s}
+input:focus,textarea:focus,select:focus{border-color:var(--oro2)}
+textarea{min-height:110px;resize:vertical}
+.serif{font-family:'Playfair Display',Georgia,serif}
+.nascosto{display:none!important}
+.btn{display:inline-flex;align-items:center;gap:8px;background:var(--pan2);border:1px solid var(--line2);padding:9px 14px;border-radius:10px;transition:.15s}
+.btn:hover{border-color:var(--oro2);background:var(--pan3)}
+.btn.oro{background:var(--oro);color:#1a1408;border-color:var(--oro);font-weight:600}
+.btn.oro:hover{filter:brightness(1.07)}
+.btn.sm{padding:6px 10px;font-size:13px}
+.btn.ghost{background:none}
+.btn.rosso{color:var(--err)}
+.btn svg{width:16px;height:16px}
+
+/* login */
+.login{min-height:100%;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 0%,#2a2118 0,var(--bg) 60%)}
+.login .scheda{width:min(380px,92vw);padding:36px;background:var(--pan);border:1px solid var(--line);border-radius:20px;box-shadow:0 30px 80px rgba(0,0,0,.5)}
+.login h1{margin:0;font-size:34px}
+.login h1 span,.marchio span{color:var(--oro)}
+.login p{color:var(--mute);margin:6px 0 24px}
+.login input{margin-bottom:10px}
+.errore{color:var(--err);font-size:13px;min-height:18px;margin-top:10px}
+
+/* struttura */
+.app{display:grid;grid-template-columns:var(--side) 1fr;min-height:100%}
+aside{position:sticky;top:0;height:100vh;background:var(--pan);border-right:1px solid var(--line);display:flex;flex-direction:column;padding:20px 14px}
+.marchio{font-size:22px;padding:4px 10px 22px}
+.marchio small{display:block;font-family:Inter;font-size:10px;letter-spacing:3px;color:var(--mute2);margin-top:2px}
+.nav{display:flex;flex-direction:column;gap:2px}
+.nav button{display:flex;align-items:center;gap:12px;background:none;border:none;padding:10px 12px;border-radius:10px;color:var(--mute);text-align:left}
+.nav button svg{width:18px;height:18px;opacity:.8}
+.nav button:hover{background:var(--pan2);color:var(--txt)}
+.nav button.on{background:var(--pan3);color:var(--txt)}
+.nav button.on svg{color:var(--oro);opacity:1}
+.nav .conta{margin-left:auto;font-size:11px;background:var(--oro);color:#1a1408;border-radius:10px;padding:1px 7px;font-weight:700}
+.utente{margin-top:auto;display:flex;align-items:center;gap:10px;padding:10px;border-top:1px solid var(--line);font-size:12px;color:var(--mute)}
+.utente .av{flex:none;width:30px;height:30px;border-radius:50%;background:var(--oro2);display:grid;place-items:center;color:var(--txt);font-weight:700}
+.utente div{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+main{min-width:0;padding:26px 30px 60px}
+.testa-pag{display:flex;align-items:flex-end;gap:16px;margin-bottom:22px;flex-wrap:wrap}
+.testa-pag h1{margin:0;font-size:30px;line-height:1.1}
+.testa-pag p{margin:4px 0 0;color:var(--mute)}
+.testa-pag .dx{margin-left:auto;display:flex;gap:10px;align-items:center}
+.vuoto{color:var(--mute);padding:40px;text-align:center;border:1px dashed var(--line2);border-radius:var(--r)}
+.chip{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:4px 10px;border-radius:20px;background:#2a2418;color:var(--oro)}
+.chip.run{background:#16263a;color:var(--run)} .chip.ok{background:#16301f;color:var(--ok)} .chip.err{background:#3a1a14;color:var(--err)} .chip.mute{background:var(--pan3);color:var(--mute)}
+.chip i{width:7px;height:7px;border-radius:50%;background:currentColor}
+.chip.run i{animation:blink 1.2s infinite}
+@keyframes blink{50%{opacity:.25}}
+
+@media(max-width:900px){
+  .app{grid-template-columns:1fr}
+  aside{position:sticky;height:auto;flex-direction:row;align-items:center;padding:10px;z-index:20;overflow-x:auto}
+  .marchio{padding:0 10px;font-size:18px}.marchio small{display:none}
+  .nav{flex-direction:row}.nav button span{display:none}
+  .utente{display:none}
+  main{padding:18px 14px 60px}
+}
+
+/* ufficio */
+.ufficio-wrap{display:grid;grid-template-columns:1fr 330px;gap:18px}
+@media(max-width:1200px){.ufficio-wrap{grid-template-columns:1fr}}
+.palco{background:var(--pan);border:1px solid var(--line);border-radius:18px;overflow:hidden}
+.palco-barra{display:flex;align-items:center;gap:12px;padding:12px 14px;border-bottom:1px solid var(--line)}
+.palco-barra select{width:auto;min-width:240px;padding:8px 12px}
+.palco-barra .dx{margin-left:auto;display:flex;gap:8px}
+.ufficio{position:relative;container-type:inline-size}
+.ufficio-svg{display:block;width:100%;height:auto}
+.ufficio-sovra{position:absolute;inset:0;pointer-events:none}
+.targa{position:absolute;transform:translateX(-50%);pointer-events:auto;cursor:pointer;width:16.5cqw;text-align:center;background:rgba(14,12,10,.82);border:1px solid rgba(255,255,255,.08);border-radius:.7cqw;padding:.55cqw .6cqw .7cqw;transition:.2s}
+.targa:hover,.targa.scelta{border-color:var(--oro)}
+.targa b{display:block;font-size:clamp(9px,1.15cqw,14px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.targa .ruolo{display:block;font-size:11px;color:var(--mute);margin-bottom:6px}
+.targa .pill{font-size:clamp(7px,.8cqw,10px);letter-spacing:1px;text-transform:uppercase;color:var(--mute2)}
+.targa[data-stato=al_lavoro] .pill{color:var(--run)} .targa[data-stato=fatto] .pill{color:var(--ok)} .targa[data-stato=errore] .pill{color:var(--err)}
+.targa .prog{display:block;height:3px;background:var(--line2);border-radius:2px;margin-top:.4cqw;overflow:hidden}
+.targa .prog i{display:block;height:100%;width:0;background:var(--run);transition:width .5s}
+.targa[data-stato=fatto] .prog i{background:var(--ok)}
+.fumetto{position:absolute;transform:translate(-50%,-100%) scale(.85);opacity:0;width:max-content;max-width:20cqw;background:#f4efe6;color:#1c1a17;font-size:clamp(9px,1.05cqw,13px);line-height:1.35;padding:8px 11px;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.45);transition:.25s;white-space:normal}
+.fumetto::after{content:"";position:absolute;left:50%;bottom:-6px;margin-left:-6px;border:6px solid transparent;border-top-color:#f4efe6;border-bottom:0}
+.fumetto.vis{opacity:1;transform:translate(-50%,-100%) scale(1)}
+.fumetto.scrive::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--run);margin-right:6px;animation:blink 1s infinite;vertical-align:middle}
+
+
+.post{cursor:pointer;outline:none}
+.post .alone{transition:opacity .4s}
+.post.scelta .alone{opacity:.12}
+.post.lavoro .alone{opacity:.16}
+.post .omino{transition:opacity .3s}
+.post.vuota .omino{opacity:0}
+.post .busto{animation:respira 4s ease-in-out infinite;transform-box:fill-box;transform-origin:50% 100%}
+.post .testa{transform-box:fill-box;transform-origin:50% 90%}
+.post.attesa .testa{animation:guarda 7s ease-in-out infinite}
+.post.attesa .omino{filter:saturate(.55) brightness(.85)}
+.post .braccio{transform-box:fill-box;transform-origin:50% 0}
+.post.lavoro .braccio.sx{animation:digita .28s ease-in-out infinite alternate}
+.post.lavoro .braccio.dx{animation:digita .28s ease-in-out .14s infinite alternate}
+.post.lavoro .testa{animation:annuisce 1.6s ease-in-out infinite}
+.post.lavoro .logo{opacity:1}
+.post.lavoro .logo-glow{animation:bagliore 1.4s ease-in-out infinite}
+.post.lavoro .fogli{animation:sfoglia 2.4s ease-in-out infinite;transform-box:fill-box;transform-origin:50% 100%}
+.post.fatto .busto{animation:none;transform:rotate(-3deg)}
+.post.fatto .braccio{transform:rotate(-8deg)}
+.post.errore .testa{animation:scuote .5s ease-in-out 3}
+.post .badge .b-ok,.post .badge .b-err{opacity:0;transition:.3s}
+.post.fatto .badge .b-ok{opacity:1}
+.post.errore .badge .b-err{opacity:1}
+.post .badge{transform-box:fill-box;transform-origin:center}
+.post.fatto .badge,.post.errore .badge{animation:pop .4s ease-out}
+.post .zz{opacity:0}
+.post.attesa .zz{animation:zz 4s ease-in-out infinite}
+.post .vapore{animation:vapore 3s ease-in-out infinite;transform-box:fill-box;transform-origin:50% 100%}
+.post.riceve .busto{animation:salta .5s ease-out}
+.post .occhi{animation:sbatte 5s infinite;transform-box:fill-box;transform-origin:center}
+.post .cartella{transition:opacity .3s}
+@keyframes respira{50%{transform:translateY(-1.5px)}}
+@keyframes guarda{0%,40%,100%{transform:rotate(0)}50%,60%{transform:rotate(-6deg)}75%,85%{transform:rotate(5deg)}}
+@keyframes digita{from{transform:rotate(-3deg) translateY(0)}to{transform:rotate(3deg) translateY(-4px)}}
+@keyframes annuisce{50%{transform:rotate(3deg) translateY(2px)}}
+@keyframes bagliore{0%,100%{opacity:.25}50%{opacity:.7}}
+@keyframes sfoglia{0%,80%,100%{transform:translateY(0)}88%{transform:translateY(-4px) rotate(-2deg)}}
+@keyframes scuote{25%{transform:rotate(-7deg)}75%{transform:rotate(7deg)}}
+@keyframes pop{0%{transform:scale(.3)}70%{transform:scale(1.15)}100%{transform:scale(1)}}
+@keyframes zz{0%{opacity:0;transform:translate(0,0)}30%{opacity:.8}100%{opacity:0;transform:translate(14px,-24px)}}
+@keyframes vapore{0%{opacity:0;transform:translateY(4px)}50%{opacity:1}100%{opacity:0;transform:translateY(-8px)}}
+@keyframes salta{40%{transform:translateY(-10px)}}
+@keyframes sbatte{0%,96%,100%{transform:scaleY(1)}98%{transform:scaleY(.1)}}
+
+.camminatore .gamba,.camminatore .braccio-c{transform-box:fill-box;transform-origin:50% 0}
+.camminatore.cammina .gamba.sx,.camminatore.cammina .braccio-c.dx{animation:passo .42s ease-in-out infinite alternate}
+.camminatore.cammina .gamba.dx,.camminatore.cammina .braccio-c.sx{animation:passo .42s ease-in-out infinite alternate-reverse}
+.camminatore.cammina .corpo{animation:dondola .42s ease-in-out infinite alternate}
+.camminatore.ritorno .porta{opacity:0}
+@keyframes passo{from{transform:rotate(-16deg)}to{transform:rotate(16deg)}}
+@keyframes dondola{from{transform:translateY(0)}to{transform:translateY(-4px)}}
+@media(prefers-reduced-motion:reduce){.post *,.camminatore *{animation:none!important}}
+
+/* pannello agente */
+.lato{background:var(--pan);border:1px solid var(--line);border-radius:18px;padding:18px;display:flex;flex-direction:column;gap:14px;align-self:start;position:sticky;top:20px}
+.lato h3{margin:0;font-size:22px}
+.lato .ruolo{color:var(--mute);margin-top:-8px}
+.lato .desc{color:#cfc9bf;font-size:13px}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:13px}
+.kv span{color:var(--mute)}
+.sezione{font-size:11px;letter-spacing:2px;text-transform:uppercase;color:var(--mute2);margin:4px 0 -4px}
+.feed{max-height:420px;overflow:auto;display:flex;flex-direction:column;gap:2px}
+.feed .r{display:grid;grid-template-columns:58px 1fr;gap:10px;padding:7px 8px;border-radius:8px;font-size:12.5px}
+.feed .r:hover{background:var(--pan2)}
+.feed .ora{color:var(--mute2);font-variant-numeric:tabular-nums}
+.feed .chi{font-weight:600;margin-right:6px}
+.feed .ok{color:var(--ok)} .feed .avviso{color:var(--oro)} .feed .errore{color:var(--err)}
+.attivita{margin-top:18px;background:var(--pan);border:1px solid var(--line);border-radius:18px;padding:16px}
+
+/* bacheca */
+.colonne{display:grid;grid-template-columns:repeat(5,minmax(230px,1fr));gap:14px;overflow-x:auto;padding-bottom:6px}
+.col{background:var(--pan);border:1px solid var(--line);border-radius:var(--r);padding:12px;min-height:260px}
+.col h3{margin:2px 4px 12px;font-size:11px;letter-spacing:2px;text-transform:uppercase;color:var(--mute);display:flex;justify-content:space-between}
+.card{background:var(--pan2);border:1px solid var(--line);border-radius:12px;padding:13px;margin-bottom:10px;cursor:pointer;transition:.15s}
+.card:hover{border-color:var(--oro2);transform:translateY(-1px)}
+.card b{display:block;margin-bottom:8px;line-height:1.3}
+.card .sub{font-size:12px;color:var(--mute);margin-top:8px}
+.tacche{display:flex;gap:3px;margin-top:10px}
+.tacche i{flex:1;height:4px;border-radius:2px;background:var(--line2)}
+.tacche i.fatto{background:var(--ok)} .tacche i.al_lavoro{background:var(--run);animation:blink 1.2s infinite} .tacche i.errore{background:var(--err)}
+
+/* agenti */
+.griglia-ag{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px}
+.ag{background:var(--pan);border:1px solid var(--line);border-radius:var(--r);padding:16px;position:relative;overflow:hidden}
+.ag::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--c)}
+.ag .top{display:flex;align-items:center;gap:12px}
+.ag .av{width:42px;height:42px;border-radius:12px;background:color-mix(in srgb,var(--c) 22%,transparent);color:var(--c);display:grid;place-items:center;font-weight:800;font-size:16px}
+.ag h4{margin:0;font-size:15px}
+.ag .ruolo{font-size:12px;color:var(--mute)}
+.ag p{color:#cfc9bf;font-size:13px;margin:12px 0}
+.ag .piede{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ag.spento{opacity:.5}
+.interr{position:relative;width:38px;height:22px;border-radius:12px;background:var(--line2);border:none;margin-left:auto;transition:.2s}
+.interr::after{content:"";position:absolute;left:3px;top:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:.2s}
+.interr.on{background:var(--ok)} .interr.on::after{left:19px}
+
+/* finestre */
+.velo{position:fixed;inset:0;background:rgba(0,0,0,.6);backdrop-filter:blur(3px);z-index:50;display:grid;place-items:center;padding:20px}
+.modale{width:min(560px,100%);max-height:90vh;overflow:auto;background:var(--pan);border:1px solid var(--line2);border-radius:20px;padding:24px;box-shadow:0 30px 80px rgba(0,0,0,.6)}
+.modale h2{margin:0 0 16px;font-size:24px}
+.modale label{display:block;font-size:12px;color:var(--mute);margin:14px 0 6px}
+.modale .riga{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.modale .azioni{display:flex;justify-content:flex-end;gap:10px;margin-top:22px}
+.cassetto{position:fixed;top:0;right:0;bottom:0;width:min(880px,100%);background:var(--bg);border-left:1px solid var(--line2);z-index:40;overflow:auto;padding:26px;box-shadow:-30px 0 80px rgba(0,0,0,.5);animation:entra .25s ease-out}
+@keyframes entra{from{transform:translateX(40px);opacity:0}}
+.cassetto .chiudi{float:right}
+.box{background:var(--pan);border:1px solid var(--line);border-radius:var(--r);padding:16px}
+.box h4{margin:0 0 12px;font-size:11px;letter-spacing:2px;text-transform:uppercase;color:var(--mute2)}
+.due{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media(max-width:800px){.due,.modale .riga{grid-template-columns:1fr}}
+.tappe{display:flex;gap:4px;margin:16px 0}
+.tappe div{flex:1;text-align:center;font-size:10px;color:var(--mute2)}
+.tappe div i{display:block;height:5px;border-radius:3px;background:var(--line2);margin-bottom:6px}
+.tappe div.fatto i{background:var(--ok)} .tappe div.al_lavoro i{background:var(--run)} .tappe div.errore i{background:var(--err)}
+.tappe div.al_lavoro{color:var(--txt)}
+.avviso{background:#2a2418;border:1px solid var(--oro2);color:var(--oro);padding:12px 14px;border-radius:12px;font-size:13px}
+.idea{display:flex;gap:14px;align-items:center;background:var(--pan);border:1px solid var(--line);border-radius:var(--r);padding:16px;margin-bottom:10px}
+.idea div{flex:1}
+.idea p{margin:4px 0 0;color:var(--mute);font-size:13px}
+.campi{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
+.campi label{font-size:12px;color:var(--mute);display:block;margin-bottom:6px}
+.toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:var(--pan3);border:1px solid var(--line2);padding:10px 16px;border-radius:12px;z-index:60;animation:entra .2s}
