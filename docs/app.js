@@ -1,4 +1,5 @@
-import { Sala } from './sala.js';
+import { Sala } from './sala.js?v=4';
+import { vistaOutput, DEMO } from './banco.js?v=4';
 
 // Chiave pubblicabile: fatta per stare nel browser. I dati sono protetti dalle regole RLS del database.
 const URL_SB = 'https://pwtevmagvvasteqtdpce.supabase.co';
@@ -42,7 +43,8 @@ const STATO = { in_attesa: 'In attesa', al_lavoro: 'Al lavoro', fatto: 'Fatto', 
 const chipFase = (f) => `<span class="chip ${['approvazione_copione', 'approvazione_finale'].includes(f) ? '' : f === 'errore' ? 'err' : ['pronto', 'pubblicato'].includes(f) ? 'ok' : f === 'idea' ? 'mute' : 'run'}"><i></i>${FASI[f]}</span>`;
 
 // ---------- stato dell'app ----------
-const S = { utente: null, agenti: [], video: [], lavori: [], pagina: 'ufficio', videoUfficio: null, agenteSel: null, demo: null, feedDemo: [] };
+const S = { utente: null, agenti: [], video: [], lavori: [], pagina: 'ufficio', videoUfficio: null, agenteSel: null, demo: null, feedDemo: [], demoOut: {}, pin: null };
+const REP = { youtube: 'YouTube', tiktok: 'TikTok', instagram: 'Instagram' };
 let ufficio = null, statiPrecedenti = new Map();
 const agente = (c) => S.agenti.find((a) => a.codice === c) || { codice: c, nome: c, ruolo: '', colore: '#888888' };
 
@@ -182,19 +184,28 @@ function paginaUfficio() {
           </div>
           <div id="scena"></div>
         </div>
+        <div class="banco">
+          <div class="banco-barra"><h3 class="serif">Banco di regia</h3><span class="chip mute" id="bancoModo"></span>
+            <div class="dx"><button class="btn sm" id="segui">Segui in diretta</button></div></div>
+          <div class="banco-tab" id="bancoTab"></div>
+          <div class="banco-corpo" id="bancoCorpo"></div>
+        </div>
         <div class="attivita"><div class="sezione" style="margin-bottom:10px">Attività</div><div class="feed" id="feed"></div></div>
       </div>
       <div class="lato" id="lato"></div>
     </div>`;
   ufficio?.distruggi?.();
-  ufficio = new Sala($('#scena'), { onSeleziona: (c) => { S.agenteSel = c; ufficio.evidenzia(c); disegnaLato(); } });
+  ufficio = new Sala($('#scena'), { onSeleziona: (c) => { S.agenteSel = c; ufficio.evidenzia(c); if (c !== 'cervello') S.pin = c; disegnaLato(); disegnaBanco(); } });
   ufficio.imposta(S.agenti.filter((a) => a.attivo));
   statiPrecedenti = new Map();
   if (S.agenteSel) ufficio.evidenzia(S.agenteSel);
   $('#selVideo').onchange = (e) => { fermaDemo(); S.videoUfficio = e.target.value; paginaUfficio(); };
   $('#demo').onclick = () => (S.demo ? fermaDemo() : avviaDemo());
   $('#apriVid') && ($('#apriVid').onclick = () => apriVideo(S.videoUfficio));
+  $('#segui').onclick = () => { S.pin = null; disegnaBanco(); };
+  bancoFirma = '';
   applicaStati(true);
+  disegnaBanco();
   caricaFeed();
   disegnaLato();
 }
@@ -204,25 +215,59 @@ function applicaStati(iniziale = false) {
   const v = S.video.find((x) => x.id === S.videoUfficio);
   $('#faseUff') && ($('#faseUff').innerHTML = v ? chipFase(v.fase) : '');
   const righe = S.lavori.filter((l) => l.video_id === S.videoUfficio);
-  let finito = null, partito = null;
+  const partiti = [];
   for (const a of S.agenti) {
     const r = righe.find((x) => x.agente === a.codice);
     const stato = r?.stato || 'in_attesa';
     const prima = statiPrecedenti.get(a.codice);
-    if (!iniziale && prima === 'al_lavoro' && stato === 'fatto') finito = a.codice;
-    if (!iniziale && prima !== 'al_lavoro' && stato === 'al_lavoro') partito = a.codice;
+    if (!iniziale && prima !== 'al_lavoro' && stato === 'al_lavoro') partiti.push(a);
     statiPrecedenti.set(a.codice, stato);
     ufficio.stato(a.codice, { stato, progresso: r?.progresso || 0, messaggio: stato === 'errore' ? r?.errore : undefined });
   }
-  if (finito && partito && finito !== partito) ufficio.consegna(finito, partito, `Passo il lavoro a ${agente(partito).nome}`);
-  const att = righe.find((r) => r.stato === 'al_lavoro');
+  partiti.forEach((a) => ufficio.consegna(a.dipende_da || null, a.codice, `Passo il lavoro a ${a.nome}`));
+  const attivi = righe.filter((r) => r.stato === 'al_lavoro');
+  const att = attivi[0];
   if (!v) ufficio.pensiero('In ascolto', 'ascolto');
   else if (['approvazione_copione', 'approvazione_finale'].includes(v.fase)) ufficio.pensiero('Aspetto la tua approvazione');
   else if (v.fase === 'errore') ufficio.pensiero('Produzione ferma: serve il tuo intervento');
+  else if (attivi.length > 1) ufficio.pensiero(`Coordino ${attivi.length} agenti in parallelo`);
   else if (att) ufficio.pensiero(`Coordino · ${agente(att.agente).nome} al lavoro`);
   else if (['pronto', 'pubblicato'].includes(v.fase)) ufficio.pensiero('Produzione completata');
   else ufficio.pensiero('In ascolto', 'ascolto');
   if (S.agenteSel) disegnaLato();
+  disegnaBanco();
+}
+
+// ---------- banco di regia ----------
+let bancoFirma = '';
+function statoDi(codice) {
+  if (S.demo) return S.demo.stati[codice] || 'in_attesa';
+  return S.lavori.find((x) => x.video_id === S.videoUfficio && x.agente === codice)?.stato || 'in_attesa';
+}
+function outputDi(codice) {
+  if (S.demo) return S.demoOut[codice];
+  return S.lavori.find((x) => x.video_id === S.videoUfficio && x.agente === codice)?.output;
+}
+function disegnaBanco(forza = false) {
+  const corpo = $('#bancoCorpo'); if (!corpo) return;
+  const att = S.agenti.filter((a) => a.attivo);
+  const conMateriale = att.filter((a) => outputDi(a.codice) || statoDi(a.codice) !== 'in_attesa');
+  const lavora = att.filter((a) => statoDi(a.codice) === 'al_lavoro');
+  const scelto = S.pin ? agente(S.pin) : lavora.at(-1) || [...conMateriale].reverse().find((a) => outputDi(a.codice)) || null;
+  $('#bancoModo').textContent = S.pin ? 'Fissato su ' + (scelto?.nome || '') : 'In diretta';
+  $('#bancoModo').className = 'chip ' + (S.pin ? 'mute' : 'run');
+  $('#segui').classList.toggle('nascosto', !S.pin);
+  $('#bancoTab').innerHTML = conMateriale.map((a) => `<button data-b="${a.codice}" class="${a.codice === scelto?.codice ? 'on' : ''} ${statoDi(a.codice) === 'al_lavoro' ? 'lav' : ''}" style="--c:${a.colore}"><i></i>${esc(a.nome)}</button>`).join('');
+  $$('#bancoTab [data-b]').forEach((b) => (b.onclick = () => { S.pin = b.dataset.b; disegnaBanco(); }));
+  const out = scelto ? outputDi(scelto.codice) : null;
+  const firma = JSON.stringify([scelto?.codice, statoDi(scelto?.codice || ''), out]);
+  if (firma === bancoFirma && !forza) return;
+  bancoFirma = firma;
+  if (!scelto) { corpo.innerHTML = `<div class="b-vuoto">${S.videoUfficio || S.demo ? 'Gli agenti non hanno ancora prodotto materiale per questa produzione.' : 'Nessuna produzione selezionata.'}<br>Premi <b>Simula una produzione</b> per vedere come funziona.</div>`; return; }
+  corpo.innerHTML = `
+    <div class="banco-testa" style="--c:${scelto.colore}"><div class="av">${esc(scelto.nome[0])}</div>
+      <div><b>${esc(scelto.nome)}</b><span>${esc(scelto.ruolo)} · ${esc(REP[scelto.reparto] || '')} · ${STATO[statoDi(scelto.codice)]}</span></div></div>
+    ${vistaOutput(out)}`;
 }
 
 async function caricaFeed() {
@@ -242,7 +287,7 @@ function disegnaLato() {
       <div class="sezione">Come funziona</div>
       <h3 class="serif">Il sistema</h3>
       <p class="desc">Al centro c'è il <b>Cervello</b>: assegna il lavoro, controlla ogni fase e decide a chi passarlo. Intorno, gli agenti specializzati. Quando uno finisce, il risultato torna al Cervello come un impulso di luce e lui lo instrada al prossimo. Tu intervieni solo quando la produzione arriva in <b>Tocca a te</b>.</p>
-      <div class="kv">${S.agenti.filter((a) => a.attivo).map((a) => `<span style="color:${a.colore}">●</span><div><b>${esc(a.nome)}</b> · <span style="color:var(--mute)">${esc(a.ruolo)}</span></div>`).join('')}</div>
+      ${Object.entries(REP).map(([r, n]) => { const g = S.agenti.filter((a) => a.attivo && (a.reparto || 'youtube') === r); return g.length ? `<div class="sezione">${n}</div><div class="kv">${g.map((a) => `<span style="color:${a.colore}">●</span><div><b>${esc(a.nome)}</b> · <span style="color:var(--mute)">${esc(a.ruolo)}</span></div>`).join('')}</div>` : ''; }).join('')}
       <button class="btn sm" id="vaiAgenti">${I.piu} Aggiungi un agente</button>`;
     $('#vaiAgenti').onclick = () => vai('agenti');
     return;
@@ -305,6 +350,10 @@ const COPIONI_DEMO = {
   archivista: ["Cerco foto d'archivio", 'Scaricate 18 foto su 41', 'Controllo le licenze', '41 immagini e 9 filmati pronti'],
   montatore: ['Preparo le grafiche', 'Montaggio 34%', 'Montaggio 78%', 'Video lungo e 3 Short esportati'],
   controllo: ['Guardo il video a velocità doppia', 'Controllo date e nomi', 'Tutto corretto: video approvato'],
+  tiktok_editor: ['Scelgo i 3 momenti più forti', 'Clip pronte: teaser, riassunto, curiosità'],
+  tiktok_copy: ['Studio hashtag e suoni di tendenza', 'Pacchetto TikTok pronto con link al canale'],
+  insta_editor: ['Taglio un Reel più curato e un carosello', 'Reel e carosello pronti'],
+  insta_copy: ['Scrivo didascalia e testo delle Storie', 'Pacchetto Instagram pronto con link al canale'],
 };
 
 async function avviaDemo() {
@@ -312,57 +361,76 @@ async function avviaDemo() {
   if (!lista.length) return;
   const id = Symbol();
   S.demo = { id, stati: {} };
-  S.feedDemo = [];
+  S.feedDemo = []; S.demoOut = {}; S.pin = null;
   paginaUfficio();
-  ufficio.pensiero('Nuova produzione: preparo il piano');
-  await attendi(1400);
   const vivo = () => S.demo?.id === id;
   const log = (c, m, livello = 'info') => { S.feedDemo.unshift({ agente: c, messaggio: m, livello, creato_il: new Date().toISOString() }); caricaFeed(); if (S.agenteSel === c) disegnaLato(); };
+  const pensa = () => {
+    const att = lista.filter((a) => S.demo?.stati[a.codice] === 'al_lavoro');
+    ufficio.pensiero(att.length > 1 ? `Coordino ${att.length} agenti in parallelo: ${att.map((a) => a.nome).join(' e ')}` : att.length ? `Coordino · ${att[0].nome} al lavoro` : 'In ascolto');
+  };
+  const out = (c, k) => { const o = DEMO[c]; if (!o) return; S.demoOut[c] = o[Math.min(k, o.length - 1)]; disegnaBanco(); };
   lista.forEach((a) => ufficio.stato(a.codice, { stato: 'in_attesa' }));
+  ufficio.pensiero('Nuova produzione: preparo il piano');
+  await attendi(1400);
   let rifatto = false;
-  for (let i = 0; i < lista.length && vivo(); i++) {
-    const a = lista[i];
+  const fatto = {};
+  const corri = async (a) => {
+    const dip = a.dipende_da && fatto[a.dipende_da] ? a.dipende_da : null;
+    if (dip) await fatto[dip];
+    if (!vivo()) return;
+    await ufficio.consegna(dip, a.codice, `Assegno il lavoro a ${a.nome}`);
+    if (!vivo()) return;
+    S.demo.stati[a.codice] = 'al_lavoro'; pensa();
     const frasi = COPIONI_DEMO[a.codice] || ['Ricevo il lavoro', 'Al lavoro…', 'Fatto'];
-    S.demo.stati[a.codice] = 'al_lavoro';
-    if (i === 0) { ufficio.pensiero(`Assegno il lavoro a ${a.nome}`); await ufficio.consegna(null, a.codice); }
-    ufficio.pensiero(`Coordino · ${a.nome} al lavoro`);
-    for (let k = 0; k < frasi.length && vivo(); k++) {
-      const p = Math.round(((k + 1) / frasi.length) * 100);
-      const ultima = k === frasi.length - 1;
-      ufficio.stato(a.codice, { stato: 'al_lavoro', progresso: ultima ? 100 : p, messaggio: frasi[k] });
-      log(a.codice, frasi[k], ultima ? 'ok' : 'info');
-      await attendi(ultima ? 900 : 1500);
-      // una volta il Controllo trova un errore e rimanda al Montatore
+    const passi = Math.max(frasi.length, DEMO[a.codice]?.length || 0);
+    for (let k = 0; k < passi && vivo(); k++) {
+      const ultima = k === passi - 1, frase = frasi[Math.min(k, frasi.length - 1)];
+      ufficio.stato(a.codice, { stato: 'al_lavoro', progresso: Math.round(((k + 1) / passi) * 100), messaggio: frase });
+      if (k < frasi.length) log(a.codice, frase, ultima ? 'ok' : 'info');
+      out(a.codice, k);
+      await attendi(ultima ? 1000 : 1600);
       if (a.codice === 'controllo' && k === 1 && !rifatto && lista.some((x) => x.codice === 'montatore')) {
         rifatto = true;
+        S.demo.stati.controllo = 'errore';
         ufficio.stato('controllo', { stato: 'errore', messaggio: 'Scena 14: la data è sbagliata' });
         log('controllo', 'Scena 14: la data è sbagliata, rimando al Montatore', 'errore');
         ufficio.pensiero('Errore rilevato: decido di rimandare al Montatore');
-        await attendi(1600); if (!vivo()) return;
-        await ufficio.consegna('controllo', 'montatore', 'Rimando la scena 14 al Montatore');
-        ufficio.stato('montatore', { stato: 'al_lavoro', progresso: 50, messaggio: 'Correggo la scena 14' });
-        log('montatore', 'Correggo la scena 14');
         await attendi(1800); if (!vivo()) return;
+        await ufficio.consegna('controllo', 'montatore', 'Rimando la scena 14 al Montatore');
+        S.demo.stati.montatore = 'al_lavoro'; S.pin = null;
+        ufficio.stato('montatore', { stato: 'al_lavoro', progresso: 60, messaggio: 'Correggo la scena 14' });
+        log('montatore', 'Correggo la scena 14');
+        S.demoOut.montatore = DEMO.montatore[4]; disegnaBanco();
+        await attendi(2000); if (!vivo()) return;
+        S.demo.stati.montatore = 'fatto';
+        S.demoOut.montatore = DEMO.montatore.at(-1); disegnaBanco();
         ufficio.stato('montatore', { stato: 'fatto', messaggio: 'Scena 14 corretta' });
         log('montatore', 'Scena 14 corretta', 'ok');
         await ufficio.consegna('montatore', 'controllo', 'Correzione fatta: torna al Controllo');
-        ufficio.stato('controllo', { stato: 'al_lavoro', progresso: 60, messaggio: 'Ricontrollo la scena 14' });
-        await attendi(1200);
+        S.demo.stati.controllo = 'al_lavoro';
+        ufficio.stato('controllo', { stato: 'al_lavoro', progresso: 70, messaggio: 'Ricontrollo la scena 14' });
+        await attendi(1400);
       }
     }
     if (!vivo()) return;
-    S.demo.stati[a.codice] = 'fatto';
+    S.demo.stati[a.codice] = 'fatto'; pensa();
     ufficio.stato(a.codice, { stato: 'fatto' });
+    disegnaBanco();
     setTimeout(() => vivo() && ufficio.fumetto(a.codice, null), 1600);
-    if (lista[i + 1]) await ufficio.consegna(a.codice, lista[i + 1].codice, `Passo il lavoro a ${lista[i + 1].nome}`);
+  };
+  lista.forEach((a) => (fatto[a.codice] = corri(a)));
+  await Promise.all(Object.values(fatto));
+  if (vivo()) {
+    ufficio.pensiero('Produzione completata · video e pacchetti social pronti');
+    log(lista.at(-1).codice, 'Produzione completata: tocca a te approvare', 'avviso');
+    toast('Simulazione completata');
   }
-  if (vivo()) ufficio.pensiero('Produzione completata · tocca a te approvare');
-  if (vivo()) { log(lista.at(-1).codice, 'Produzione completata: tocca a te approvare il video', 'avviso'); toast('Simulazione completata'); }
 }
 
 function fermaDemo() {
   if (!S.demo) return;
-  S.demo = null; S.feedDemo = [];
+  S.demo = null; S.feedDemo = []; S.demoOut = {}; S.pin = null;
   if (S.pagina === 'ufficio' && $('#scena')) paginaUfficio();
 }
 
@@ -432,6 +500,13 @@ async function apriVideo(id) {
       <h4 style="margin-top:16px">La tua frase personale</h4>
       <textarea id="frase" style="min-height:70px" placeholder="Un tuo commento o un'opinione sulla storia: rende il video autentico">${esc(v.frase_sule || '')}</textarea>
       <div style="margin-top:12px"><button class="btn" id="salva">Salva</button></div></div>
+    <div class="sezione" style="margin-top:22px">Passaggi</div>
+    <div class="passaggi">${ag.map((r) => { const a = agente(r.agente); return `
+      <details class="passo" style="--c:${a.colore}" ${r.stato === 'al_lavoro' ? 'open' : ''}>
+        <summary><div class="av">${esc(a.nome[0])}</div><div><b>${esc(a.nome)}</b><div style="font-size:12px;color:var(--mute)">${esc(a.ruolo)} · ${esc(REP[a.reparto] || '')}</div></div>
+          <span class="dx chip ${r.stato === 'fatto' ? 'ok' : r.stato === 'al_lavoro' ? 'run' : r.stato === 'errore' ? 'err' : 'mute'}"><i></i>${STATO[r.stato]}${r.stato === 'al_lavoro' ? ' ' + r.progresso + '%' : ''}</span></summary>
+        <div class="corpo">${vistaOutput(r.output)}</div>
+      </details>`; }).join('')}</div>
     ${file ? `<div class="box" style="margin-top:16px"><h4>File pronti</h4>${file}</div>` : ''}
     ${v.metadati ? `<div class="box" style="margin-top:16px"><h4>Titolo, descrizione e tag</h4><pre style="white-space:pre-wrap;margin:0">${esc(JSON.stringify(v.metadati, null, 2))}</pre></div>` : ''}`;
   $('#chiudiC', c).onclick = () => c.remove();
@@ -483,13 +558,14 @@ function paginaAgenti() {
   $('#pagina').innerHTML = `
     <div class="testa-pag"><div><h1 class="serif">Agenti</h1><p>La squadra coordinata dal Cervello. Ogni agente nuovo entra nella Sala di controllo e lavora nelle prossime produzioni.</p></div>
       <div class="dx"><button class="btn oro" id="nuovo">${I.piu} Nuovo agente</button></div></div>
-    <div class="griglia-ag">${S.agenti.map((a) => `
+    ${Object.entries(REP).map(([r, n]) => { const g = S.agenti.filter((a) => (a.reparto || 'youtube') === r); return g.length ? `<div class="sezione" style="margin:22px 0 12px">Reparto ${n}</div>
+    <div class="griglia-ag">${g.map((a) => `
       <div class="ag ${a.attivo ? '' : 'spento'}" style="--c:${a.colore}">
         <div class="top"><div class="av">${a.ordine}</div><div><h4>${esc(a.nome)}</h4><div class="ruolo">${esc(a.ruolo)}</div></div>
           <button class="interr ${a.attivo ? 'on' : ''}" data-attiva="${a.codice}" title="${a.attivo ? 'Attivo' : 'Spento'}" aria-label="Attiva o spegni"></button></div>
         <p>${esc(a.descrizione || '')}</p>
-        <div class="piede"><span class="chip mute">${esc(DOVE[a.dove_gira])}</span><button class="btn sm ghost" data-mod="${a.codice}" style="margin-left:auto">Modifica</button></div>
-      </div>`).join('')}</div>
+        <div class="piede"><span class="chip mute">${esc(DOVE[a.dove_gira])}</span>${a.dipende_da ? `<span class="chip mute">dopo ${esc(agente(a.dipende_da).nome)}</span>` : ''}<button class="btn sm ghost" data-mod="${a.codice}" style="margin-left:auto">Modifica</button></div>
+      </div>`).join('')}</div>` : ''; }).join('')}
     <div class="avviso" style="margin-top:18px">Un agente nuovo compare subito nella Sala di controllo e nelle prossime produzioni. Per farlo lavorare davvero serve il suo programma: lo scriviamo insieme quando lo crei.</div>`;
   $('#nuovo').onclick = () => schedaAgente();
   $$('[data-mod]').forEach((b) => (b.onclick = () => schedaAgente(agente(b.dataset.mod))));
@@ -510,6 +586,10 @@ function schedaAgente(a = null) {
       <div><label>Ruolo in breve</label><input id="r" value="${esc(a?.ruolo || '')}" placeholder="Es. Traduce i sottotitoli"></div></div>
     <label>Cosa fa, nel dettaglio</label><textarea id="d" placeholder="Descrivi il compito come lo spiegheresti a un collaboratore">${esc(a?.descrizione || '')}</textarea>
     <div class="riga">
+      <div><label>Reparto</label><select id="rep">${Object.entries(REP).map(([k, t]) => `<option value="${k}" ${(a?.reparto || 'youtube') === k ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+      <div><label>Riceve il lavoro da</label><select id="dip"><option value="">Dal Cervello (nessuno)</option>${S.agenti.filter((x) => x.codice !== a?.codice).map((x) => `<option value="${x.codice}" ${a?.dipende_da === x.codice ? 'selected' : ''}>${esc(x.nome)}</option>`).join('')}</select></div>
+    </div>
+    <div class="riga">
       <div><label>Posizione nella catena</label><select id="o">${nuovo ? `<option value="1">All'inizio</option>${posizioni}` : `<option value="${a.ordine}">${a.ordine}° (attuale)</option>`}</select></div>
       <div><label>Lavora su</label><select id="g">${Object.entries(DOVE).map(([k, t]) => `<option value="${k}" ${a?.dove_gira === k ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
     </div>
@@ -517,12 +597,12 @@ function schedaAgente(a = null) {
     <div class="azioni"><button class="btn" data-chiudi>Annulla</button><button class="btn oro" id="ok">${nuovo ? 'Assumi agente' : 'Salva'}</button></div>`,
   (m, chiudi) => {
     let colore = a?.colore || colori[0];
-    if (nuovo) $('#o', m).value = String(Math.max(0, ...S.agenti.map((x) => x.ordine)) + 1);
+    if (nuovo) { $('#o', m).value = String(Math.max(0, ...S.agenti.map((x) => x.ordine)) + 1); const ult = [...S.agenti].sort((p, q) => q.ordine - p.ordine)[0]; if (ult) $('#dip', m).value = ult.codice; }
     $$('[data-c]', m).forEach((b) => (b.onclick = () => { colore = b.dataset.c; $$('[data-c]', m).forEach((x) => (x.style.borderColor = x === b ? '#fff' : 'transparent')); }));
     $('#ok', m).onclick = async () => {
       const nome = $('#n', m).value.trim(), ruolo = $('#r', m).value.trim();
       if (!nome || !ruolo) return toast('Servono nome e ruolo');
-      const dati = { nome, ruolo, descrizione: $('#d', m).value.trim() || null, dove_gira: $('#g', m).value, colore };
+      const dati = { nome, ruolo, descrizione: $('#d', m).value.trim() || null, dove_gira: $('#g', m).value, colore, reparto: $('#rep', m).value, dipende_da: $('#dip', m).value || null };
       let error;
       if (nuovo) {
         let codice = slug(nome); if (S.agenti.some((x) => x.codice === codice)) codice += '_' + Date.now().toString(36).slice(-3);

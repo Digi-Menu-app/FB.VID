@@ -4,6 +4,7 @@
 // Numero di agenti libero: si dispongono da soli su un'ellisse.
 
 const TAU = Math.PI * 2;
+const REPARTI = { youtube: { nome: 'YOUTUBE', colore: '#ff4040' }, tiktok: { nome: 'TIKTOK', colore: '#25f4ee' }, instagram: { nome: 'INSTAGRAM', colore: '#e1306c' } };
 const ICONE = {
   ricercatore: '<circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/>',
   sceneggiatore: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13 7l4 4"/>',
@@ -81,8 +82,27 @@ export class Sala {
   }
 
   imposta(agenti) {
-    this.agenti = [...agenti].sort((a, b) => a.ordine - b.ordine);
-    this.sovra.querySelectorAll('.et-agente,.fum').forEach((n) => n.remove());
+    const ordineRep = Object.keys(REPARTI);
+    this.agenti = [...agenti].sort((a, b) => ordineRep.indexOf(a.reparto || 'youtube') - ordineRep.indexOf(b.reparto || 'youtube') || a.ordine - b.ordine);
+    this.sovra.querySelectorAll('.et-agente,.fum,.ic-agente,.et-reparto').forEach((n) => n.remove());
+    // angoli: ogni reparto occupa un settore, YouTube centrato in alto
+    const gruppi = ordineRep.map((r) => this.agenti.filter((a) => (a.reparto || 'youtube') === r)).filter((g) => g.length);
+    const GAP = gruppi.length > 1 ? 0.9 : 0;
+    const passo = TAU / (this.agenti.length + GAP * gruppi.length);
+    let ang = -Math.PI / 2 - ((gruppi[0]?.length || 1) - 1) / 2 * passo;
+    this.angoli = new Map(); this.settori = [];
+    gruppi.forEach((g) => {
+      const da = ang;
+      g.forEach((a) => { this.angoli.set(a.codice, ang); ang += passo; });
+      const r = g[0].reparto || 'youtube';
+      const et = document.createElement('div');
+      et.className = 'et-reparto';
+      et.textContent = REPARTI[r].nome;
+      et.style.setProperty('--c', REPARTI[r].colore);
+      this.sovra.appendChild(et);
+      this.settori.push({ r, da: da - passo * 0.42, a: ang - passo + passo * 0.42, et, colore: REPARTI[r].colore, multi: gruppi.length > 1 });
+      ang += GAP * passo;
+    });
     this.nodi = this.agenti.map((a) => {
       const et = document.createElement('div');
       et.className = 'et-agente';
@@ -104,18 +124,26 @@ export class Sala {
 
   _misura() {
     const w = this.box.clientWidth || 900;
-    const h = Math.round(Math.max(460, Math.min(760, w * 0.62)));
+    const h = Math.round(Math.max(500, Math.min(820, w * 0.7)));
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     this.w = w; this.h = h; this.dpr = dpr;
     this.cv.width = w * dpr; this.cv.height = h * dpr;
     this.cv.style.width = w + 'px'; this.cv.style.height = h + 'px';
     this.box.style.height = h + 'px';
     this.cx = w / 2; this.cy = h / 2 + 6;
-    const R = Math.min(w * 0.36, h * 0.37);
+    const R = Math.min(w * 0.33, h * 0.35);
     this.R = R; this.rb = R * 0.34; this.ra = Math.max(24, Math.min(40, R * 0.12));
     const n = this.nodi.length;
+    (this.settori || []).forEach((st) => {
+      const m = (st.da + st.a) / 2;
+      const dentro = Math.sin(m) > 0.2; // in basso l'etichetta va verso il centro per non coprire gli agenti
+      const k = dentro ? 0.6 : 1.24;
+      st.et.style.left = this.cx + Math.cos(m) * R * 1.42 * (dentro ? 0.72 : 1.2) + 'px';
+      st.et.style.top = this.cy + Math.sin(m) * R * 0.98 * k + 'px';
+      st.et.style.display = st.multi ? '' : 'none';
+    });
     this.nodi.forEach((nd, i) => {
-      const ang = -Math.PI / 2 + (i / n) * TAU;
+      const ang = this.angoli?.get(nd.a.codice) ?? -Math.PI / 2 + (i / n) * TAU;
       nd.x = this.cx + Math.cos(ang) * R * 1.42;
       nd.y = this.cy + Math.sin(ang) * R * 0.98;
       nd.ang = ang;
@@ -242,7 +270,17 @@ export class Sala {
       c.setLineDash(i === 0 ? [] : [2, 6]); c.lineDashOffset = -T * (i + 1) * 6;
       c.beginPath(); c.ellipse(0, 0, this.R * kx, this.R * ky, 0, 0, TAU); c.stroke();
     });
-    c.setLineDash([]); c.restore();
+    c.setLineDash([]);
+    (this.settori || []).forEach((st) => {
+      if (!st.multi) return;
+      const kx = this.R * 1.42 * 1.17, ky = this.R * 0.98 * 1.2;
+      c.strokeStyle = rgba(st.colore, .35); c.lineWidth = 2; c.lineCap = 'round';
+      c.beginPath(); c.ellipse(0, 0, kx, ky, 0, st.da, st.a); c.stroke();
+      const g = c.createRadialGradient(0, 0, 0, 0, 0, kx);
+      g.addColorStop(.55, rgba(st.colore, 0)); g.addColorStop(1, rgba(st.colore, .07));
+      c.fillStyle = g; c.beginPath(); c.moveTo(0, 0); c.ellipse(0, 0, kx, ky, 0, st.da, st.a); c.closePath(); c.fill();
+    });
+    c.restore();
     // polvere
     this.pol.forEach((q) => {
       q.y -= q.v * 16; if (q.y < 0) { q.y = 1; q.x = Math.random(); }

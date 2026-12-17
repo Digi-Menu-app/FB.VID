@@ -12,3 +12,15 @@ Principio guida: **VIDEOMAKER PROFESSIONISTI**.
 ## Regole
 - Nessuna chiave segreta nel codice: solo nei Secrets di GitHub e di Supabase.
 - I video si caricano su YouTube a mano da YouTube Studio.
+
+## Materiale degli agenti (per il Banco di regia)
+Ogni agente salva il suo lavoro in `fv_agente_lavoro.output` con un campo `tipo`:
+- `fonti` (Ricercatore): `riassunto`, `fonti[{titolo,url,tipo}]`, `fatti[]`
+- `copione` (Sceneggiatore): `testo`, `parole`, `durata`, `atti`
+- `scene` (Regista): `scene[{n,tipo,descrizione,anteprima}]`, `totale`, `short`
+- `audio` (Voce): `url`, `durata`, `voce`, `trascrizione[]`
+- `immagini` (Archivista): `immagini[{url,fonte}]`, `totale`, `filmati`
+- `montaggio` (Montatore): durante il render `progresso`, `fase`, `corrente`, `fotogrammi[]`; alla fine `video`, `poster`, `durata`, `short`
+- `controllo` (Controllo qualità): `voci[{testo,ok,nota}]`
+- `social` (reparti TikTok/Instagram): `piattaforma`, `clip[{url,gancio,durata,taglio}]`, `carosello[]`, `didascalia`, `hashtag[]`, `cta`
+Anteprime leggere (fotogrammi, audio, clip sotto i 50 MB) nel bucket privato Supabase `anteprime`.
