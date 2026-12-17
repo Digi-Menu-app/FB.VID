@@ -98,30 +98,35 @@ async function agenteVoce(v, scene) {
 
 // ---------- AGENTE ARCHIVISTA: Wikimedia Commons, poi Pixabay ----------
 // Regola da videomaker professionisti: meglio nessuna immagine che un'immagine sbagliata.
-const GENERICHE = new Set(['photo', 'foto', 'image', 'immagine', 'hills', 'colline', 'city', 'citta', 'old', 'vecchia', 'view', 'vista', 'storica', 'historic', 'with', 'della', 'delle', 'degli', 'from']);
+const GENERICHE = new Set(['photo', 'foto', 'image', 'immagine', 'hills', 'colline', 'city', 'citta', 'old', 'vecchia', 'view', 'vista', 'storica', 'historic', 'with', 'della', 'delle', 'degli', 'from', 'panorama', 'paesaggio', 'landscape', 'oggi', 'today']);
 const parole = (t) => String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !GENERICHE.has(w));
 const pertinente = (query, testo) => {
   const q = parole(query); if (!q.length) return true;
   const t = parole(testo).join(' ');
   const ok = q.filter((w) => t.includes(w.slice(0, Math.max(4, w.length - 2)))).length; // tollera piemonte/piemontese, nocciola/nocciole
-  return ok >= Math.ceil(q.length / 2);
+  return ok === q.length; // tutte le parole importanti devono comparire ("alba" da sola può voler dire aurora)
 };
 const diagnosi = [];
 async function cercaWikimedia(q) {
-  const u = new URL('https://commons.wikimedia.org/w/api.php');
-  Object.entries({ action: 'query', format: 'json', generator: 'search', gsrsearch: `${q} filetype:bitmap`, gsrnamespace: '6', gsrlimit: '8', prop: 'imageinfo', iiprop: 'url|size|extmetadata', iiurlwidth: '1920', origin: '*' }).forEach(([k, v]) => u.searchParams.set(k, v));
-  const r = await fetch(u, { headers: { 'User-Agent': UA, 'Api-User-Agent': UA } });
-  if (!r.ok) { diagnosi.push(`Wikimedia ${r.status} per “${q}”`); return null; }
-  const pagine = Object.values((await r.json()).query?.pages || {}).sort((a, b) => a.index - b.index);
-  if (!pagine.length) diagnosi.push(`Wikimedia: nessun risultato per “${q}”`);
-  for (const p of pagine) {
-    const ii = p.imageinfo?.[0];
+  const api = (par) => { const u = new URL('https://commons.wikimedia.org/w/api.php'); Object.entries({ format: 'json', formatversion: '2', ...par }).forEach(([k, v]) => u.searchParams.set(k, v)); return fetch(u, { headers: { 'User-Agent': UA, 'Api-User-Agent': UA, Accept: 'application/json' } }); };
+  const r1 = await api({ action: 'query', list: 'search', srsearch: q, srnamespace: '6', srlimit: '12' });
+  if (!r1.ok) { diagnosi.push(`Wikimedia ${r1.status} per “${q}”`); return null; }
+  const j1 = await r1.json();
+  const titoli = (j1.query?.search || []).map((x) => x.title).filter((t) => /\.(jpe?g|png|webp|tiff?)$/i.test(t));
+  if (!titoli.length) { diagnosi.push(`Wikimedia: 0 file per “${q}” (${JSON.stringify(j1).slice(0, 90)})`); return null; }
+  const r2 = await api({ action: 'query', titles: titoli.join('|'), prop: 'imageinfo', iiprop: 'url|size|extmetadata', iiurlwidth: '1920' });
+  if (!r2.ok) { diagnosi.push(`Wikimedia ${r2.status} (dettagli) per “${q}”`); return null; }
+  const pagine = (await r2.json()).query?.pages || [];
+  const pulisci = (x) => String(x?.value || '').replace(/<[^>]+>/g, '').trim();
+  for (const t of titoli) {
+    const p = pagine.find((x) => x.title === t);
+    const ii = p?.imageinfo?.[0];
     if (!ii || ii.width < 900 || ii.width < ii.height * 0.8) continue;
     const m = ii.extmetadata || {};
-    if (!pertinente(q, `${p.title} ${m.ImageDescription?.value || ''} ${m.Categories?.value || ''}`)) continue;
-    const pulisci = (x) => String(x?.value || '').replace(/<[^>]+>/g, '').trim();
+    if (!pertinente(q, `${p.title} ${pulisci(m.ImageDescription)} ${pulisci(m.Categories)}`)) continue;
     return { url: ii.thumburl || ii.url, fonte: 'Wikimedia Commons', autore: pulisci(m.Artist).slice(0, 80), licenza: pulisci(m.LicenseShortName), pagina: ii.descriptionurl };
   }
+  diagnosi.push(`Wikimedia: ${titoli.length} file per “${q}” ma nessuno adatto`);
   return null;
 }
 async function cercaPixabay(q) {
