@@ -68,7 +68,7 @@ export const Capitolo: React.FC<{ numero: number; titolo: string }> = ({ numero,
       <Fondo intensita={0.9} />
       {/* numero gigante a contorno, dietro al titolo */}
       <AbsoluteFill style={{ justifyContent: "center", alignItems: "center" }}>
-        <div style={{ fontFamily: TEMA.fontTitolo, fontWeight: 900, fontSize: verticale ? 620 : 640, lineHeight: 1, color: "transparent", WebkitTextStroke: `2.5px rgba(212,162,76,${0.55 * n})`, background: `linear-gradient(180deg, rgba(212,162,76,${0.10 * n}), transparent 80%)`, WebkitBackgroundClip: "text", transform: `translateX(${deriva}px) translateY(-4%) scale(${1.08 - 0.08 * n})`, letterSpacing: -20 }}>
+        <div style={{ fontFamily: TEMA.fontTitolo, fontWeight: 900, fontSize: verticale ? 620 : 640, lineHeight: 1, color: "transparent", WebkitTextStroke: `2.5px rgba(212,162,76,${0.55 * n})`, transform: `translateX(${deriva}px) translateY(-4%) scale(${1.08 - 0.08 * n})`, letterSpacing: -20 }}>
           {num}
         </div>
       </AbsoluteFill>

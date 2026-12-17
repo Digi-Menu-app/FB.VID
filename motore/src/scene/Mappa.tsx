@@ -35,7 +35,7 @@ export const Mappa: React.FC<{ zona: "italia" | "europa" | "mondo"; punti: Punto
       }
       const box = { type: "Feature", geometry: { type: "MultiPoint", coordinates: [[x0, y0], [x1, y1]] } };
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      proj = geoMercator().fitExtent([[80, 80], [width - 80, height - 80]], box as any);
+      proj = geoMercator().fitExtent([[220, 150], [width - 220, height - 150]], box as any);
     }
     const gp = geoPath(proj);
     const pathPaesi = paesi.map((p) => gp(p) ?? "");
@@ -81,7 +81,7 @@ export const Mappa: React.FC<{ zona: "italia" | "europa" | "mondo"; punti: Punto
 
   return (
     <AbsoluteFill style={{ background: `radial-gradient(ellipse at 50% 50%, #1b2230 0%, #0a0d13 80%)` }}>
-      <AbsoluteFill style={{ transform: `scale(${z})`, transformOrigin: `${cx}px ${cy}px`, opacity: terra }}>
+      <AbsoluteFill style={{ transform: `scale(${z})`, transformOrigin: `${(cx + width / 2) / 2}px ${(cy + height / 2) / 2}px`, opacity: terra }}>
         <svg width={width} height={height}>
           <defs>
             <filter id="bagliore" x="-50%" y="-50%" width="200%" height="200%">
