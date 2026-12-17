@@ -109,9 +109,14 @@ const pertinente = (query, testo) => {
 const diagnosi = [];
 async function cercaWikimedia(q) {
   const api = (par) => { const u = new URL('https://commons.wikimedia.org/w/api.php'); Object.entries({ format: 'json', formatversion: '2', ...par }).forEach(([k, v]) => u.searchParams.set(k, v)); return fetch(u, { headers: { 'User-Agent': UA, 'Api-User-Agent': UA, Accept: 'application/json' } }); };
-  const r1 = await api({ action: 'query', list: 'search', srsearch: q, srnamespace: '6', srlimit: '12' });
-  if (!r1.ok) { diagnosi.push(`Wikimedia ${r1.status} per “${q}”`); return null; }
-  const j1 = await r1.json();
+  let r1, j1;
+  for (let t = 0; t < 4; t++) { // la ricerca di Wikimedia a volte è "troppo occupata": riprova con calma
+    r1 = await api({ action: 'query', list: 'search', srsearch: q, srnamespace: '6', srlimit: '12' });
+    if (!r1.ok) { diagnosi.push(`Wikimedia ${r1.status} per “${q}”`); return null; }
+    j1 = await r1.json();
+    if (!/too-busy/.test(j1.error?.code || '')) break;
+    await new Promise((ok) => setTimeout(ok, 2500 * (t + 1)));
+  }
   const titoli = (j1.query?.search || []).map((x) => x.title).filter((t) => /\.(jpe?g|png|webp|tiff?)$/i.test(t));
   if (!titoli.length) { diagnosi.push(`Wikimedia: 0 file per “${q}” (${JSON.stringify(j1).slice(0, 90)})`); return null; }
   const r2 = await api({ action: 'query', titles: titoli.join('|'), prop: 'imageinfo', iiprop: 'url|size|extmetadata', iiurlwidth: '1920' });
