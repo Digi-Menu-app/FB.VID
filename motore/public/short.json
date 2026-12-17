@@ -1,0 +1,17 @@
+{
+  "titolo": "DEMO Short — Nutella",
+  "formato": "verticale",
+  "scene": [
+    { "tipo": "foto", "durata": 4, "src": "demo/alba.jpg", "movimento": "zoom-in", "didascalia": "Alba, 1946",
+      "voce": "Nel 1946 il cacao era un lusso." },
+    { "tipo": "citazione", "durata": 4.5, "testo": "Le nocciole al posto del cacao.",
+      "voce": "Un pasticcere ebbe un'idea semplicissima." },
+    { "tipo": "timeline", "durata": 6, "eventi": [
+        { "anno": "1946", "testo": "Giandujot" },
+        { "anno": "1951", "testo": "Supercrema" },
+        { "anno": "1964", "testo": "Nutella" } ],
+      "voce": "Diciotto anni dopo, quell'idea aveva un nuovo nome." },
+    { "tipo": "numero", "durata": 4, "valore": 1964, "separatore": false, "etichetta": "Storia completa sul canale",
+      "voce": "La storia completa è sul canale." }
+  ]
+}

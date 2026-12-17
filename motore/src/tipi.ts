@@ -1,0 +1,48 @@
+// Il "file di scene" che scrive l'agente Regista. Ogni video = un JSON con questa forma.
+
+export type Parola = { w: string; t: number }; // t = secondo di inizio (dal timing della voce)
+
+type Base = {
+  durata: number; // secondi
+  voce?: string; // testo parlato (diventa sottotitolo)
+  parole?: Parola[]; // timing parola per parola (da ElevenLabs), opzionale
+  audio?: string; // file voce della scena, es. "voce/s01.mp3"
+};
+
+export type Scena = Base &
+  (
+    | { tipo: "intro"; titolo: string; sottotitolo?: string }
+    | { tipo: "capitolo"; numero: number; titolo: string }
+    | {
+        tipo: "foto";
+        src: string;
+        movimento?: "zoom-in" | "zoom-out" | "pan-sx" | "pan-dx";
+        didascalia?: string; // es. "Alba, anni '40"
+        nome?: string; // lower third
+        ruolo?: string;
+      }
+    | { tipo: "timeline"; titolo?: string; eventi: { anno: string; testo: string }[] }
+    | {
+        tipo: "mappa";
+        zona: "italia" | "europa" | "mondo";
+        punti: { nome: string; lat: number; lon: number; anno?: string }[];
+        percorso?: boolean;
+      }
+    | {
+        tipo: "giornale";
+        testata: string;
+        data: string;
+        titolo: string;
+        sottotitolo?: string;
+        ricostruzione?: boolean;
+      }
+    | { tipo: "numero"; valore: number; prefisso?: string; suffisso?: string; etichetta: string; separatore?: boolean }
+    | { tipo: "citazione"; testo: string; autore?: string }
+  );
+
+export type Video = {
+  titolo: string;
+  formato?: "orizzontale" | "verticale";
+  musica?: string;
+  scene: Scena[];
+};

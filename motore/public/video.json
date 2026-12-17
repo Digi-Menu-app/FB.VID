@@ -1,0 +1,88 @@
+{
+  "titolo": "DEMO — Il pasticcere che conquistò il mondo",
+  "scene": [
+    {
+      "tipo": "intro",
+      "durata": 4.5,
+      "titolo": "Il pasticcere che conquistò il mondo",
+      "sottotitolo": "La storia di Ferrero"
+    },
+    {
+      "tipo": "foto",
+      "durata": 6,
+      "src": "demo/alba.jpg",
+      "movimento": "zoom-in",
+      "didascalia": "Alba, Piemonte — 1946",
+      "voce": "Alba, Piemonte. È il 1946, la guerra è appena finita e il cacao costa troppo."
+    },
+    {
+      "tipo": "mappa",
+      "durata": 5,
+      "zona": "italia",
+      "punti": [{ "nome": "Alba", "lat": 44.70, "lon": 8.03, "anno": "1946" }],
+      "voce": "In una piccola pasticceria di questa città nasce un'idea."
+    },
+    {
+      "tipo": "foto",
+      "durata": 6,
+      "src": "demo/laboratorio.jpg",
+      "movimento": "pan-dx",
+      "nome": "Pietro Ferrero",
+      "ruolo": "Pasticcere, Alba",
+      "voce": "Pietro Ferrero ha un problema: senza cacao non può fare cioccolato."
+    },
+    {
+      "tipo": "citazione",
+      "durata": 5,
+      "testo": "Un'idea semplice: usare le nocciole del Piemonte al posto del cacao.",
+      "voce": "La soluzione è sotto i suoi occhi: le nocciole delle Langhe."
+    },
+    {
+      "tipo": "giornale",
+      "durata": 5.5,
+      "testata": "Cronache di Provincia",
+      "data": "Alba, 1946",
+      "titolo": "Il cacao diventa un lusso",
+      "sottotitolo": "Le pasticcerie cercano alternative per sopravvivere",
+      "ricostruzione": true,
+      "voce": "In un'Italia che deve ricostruire tutto, il dolce diventa un lusso."
+    },
+    {
+      "tipo": "capitolo",
+      "durata": 3.5,
+      "numero": 2,
+      "titolo": "La svolta"
+    },
+    {
+      "tipo": "timeline",
+      "durata": 7,
+      "titolo": "Da una pasta dolce a un impero",
+      "eventi": [
+        { "anno": "1946", "testo": "Giandujot" },
+        { "anno": "1951", "testo": "Supercrema" },
+        { "anno": "1956", "testo": "Fabbrica in Germania" },
+        { "anno": "1964", "testo": "Nasce Nutella" }
+      ],
+      "voce": "Prima un panetto da tagliare, poi una crema da spalmare. Infine, il nome che tutti conoscono."
+    },
+    {
+      "tipo": "mappa",
+      "durata": 6,
+      "zona": "europa",
+      "percorso": true,
+      "punti": [
+        { "nome": "Alba", "lat": 44.70, "lon": 8.03, "anno": "1946" },
+        { "nome": "Allendorf", "lat": 50.68, "lon": 8.82, "anno": "1956" }
+      ],
+      "voce": "Dieci anni dopo, la Ferrero apre la sua prima fabbrica fuori dall'Italia."
+    },
+    {
+      "tipo": "numero",
+      "durata": 5,
+      "valore": 1964,
+      "separatore": false,
+      "etichetta": "l'anno in cui nasce Nutella",
+      "voce": "E nel 1964 nasce il prodotto che cambierà tutto."
+    }
+  ]
+}
