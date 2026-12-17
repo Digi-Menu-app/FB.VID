@@ -294,6 +294,7 @@ async function agenteArchivista(v, scene) {
         const grezzo = path.join(OUT, 'cand', `s${i}_${k}.raw`), mini = path.join(OUT, 'cand', `s${i}_${k}.jpg`);
         writeFileSync(grezzo, Buffer.from(await r.arrayBuffer()));
         ffmpeg('-i', grezzo, '-vf', 'scale=512:512:force_original_aspect_ratio=decrease', '-q:v', '5', mini);
+        if (!existsSync(mini) || statSync(mini).size < 1500) continue; // miniatura rotta: si salta
         s._cand.push({ ...c, grezzo, mini });
       } catch { /* candidato illeggibile: si salta */ }
     }
@@ -486,7 +487,7 @@ Poi verifica il testo a schermo: "didascalia_ok" è true solo se la didascalia d
         const j = estraiJSON(await chiedi({ model: MODELLI.lavora, max_tokens: 700, content }));
         if (Number.isInteger(j.scelta) && cand[j.scelta] && (j.qualita ?? 10) >= 6) scelta = { ...cand[j.scelta], fuoco: j.fuoco, motivo: j.motivo, illustrativa: j.genere === 'illustrativa', didascaliaOk: j.didascalia_ok !== false && j.genere !== 'illustrativa', nomeOk: j.nome_ok !== false && j.genere !== 'illustrativa' };
         else scartate.push(`${i + 1}: ${j.motivo || 'nessun candidato adatto'}`);
-      } catch (e) { scartate.push(`${i + 1}: errore di valutazione`); }
+      } catch (e) { scartate.push(`${i + 1}: errore di valutazione (${String(e.message || e).slice(0, 140)})`); console.error('Photo Editor scena', i + 1, e); }
     } else scartate.push(`${i + 1}: nessun candidato`);
 
     if (scelta?.videoUrl) {
