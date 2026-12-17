@@ -97,16 +97,28 @@ async function agenteVoce(v, scene) {
 }
 
 // ---------- AGENTE ARCHIVISTA: Wikimedia Commons, poi Pixabay ----------
+// Regola da videomaker professionisti: meglio nessuna immagine che un'immagine sbagliata.
+const GENERICHE = new Set(['photo', 'foto', 'image', 'immagine', 'hills', 'colline', 'city', 'citta', 'old', 'vecchia', 'view', 'vista', 'storica', 'historic', 'with', 'della', 'delle', 'degli', 'from']);
+const parole = (t) => String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !GENERICHE.has(w));
+const pertinente = (query, testo) => {
+  const q = parole(query); if (!q.length) return true;
+  const t = parole(testo).join(' ');
+  const ok = q.filter((w) => t.includes(w.slice(0, Math.max(4, w.length - 2)))).length; // tollera piemonte/piemontese, nocciola/nocciole
+  return ok >= Math.ceil(q.length / 2);
+};
+const diagnosi = [];
 async function cercaWikimedia(q) {
   const u = new URL('https://commons.wikimedia.org/w/api.php');
   Object.entries({ action: 'query', format: 'json', generator: 'search', gsrsearch: `${q} filetype:bitmap`, gsrnamespace: '6', gsrlimit: '8', prop: 'imageinfo', iiprop: 'url|size|extmetadata', iiurlwidth: '1920', origin: '*' }).forEach(([k, v]) => u.searchParams.set(k, v));
-  const r = await fetch(u, { headers: { 'User-Agent': UA } });
-  if (!r.ok) return null;
+  const r = await fetch(u, { headers: { 'User-Agent': UA, 'Api-User-Agent': UA } });
+  if (!r.ok) { diagnosi.push(`Wikimedia ${r.status} per “${q}”`); return null; }
   const pagine = Object.values((await r.json()).query?.pages || {}).sort((a, b) => a.index - b.index);
+  if (!pagine.length) diagnosi.push(`Wikimedia: nessun risultato per “${q}”`);
   for (const p of pagine) {
     const ii = p.imageinfo?.[0];
     if (!ii || ii.width < 900 || ii.width < ii.height * 0.8) continue;
     const m = ii.extmetadata || {};
+    if (!pertinente(q, `${p.title} ${m.ImageDescription?.value || ''} ${m.Categories?.value || ''}`)) continue;
     const pulisci = (x) => String(x?.value || '').replace(/<[^>]+>/g, '').trim();
     return { url: ii.thumburl || ii.url, fonte: 'Wikimedia Commons', autore: pulisci(m.Artist).slice(0, 80), licenza: pulisci(m.LicenseShortName), pagina: ii.descriptionurl };
   }
@@ -117,7 +129,8 @@ async function cercaPixabay(q) {
   Object.entries({ key: need('PIXABAY_API_KEY'), q, image_type: 'photo', orientation: 'horizontal', per_page: '5', safesearch: 'true', lang: 'it' }).forEach(([k, v]) => u.searchParams.set(k, v));
   const r = await fetch(u);
   if (!r.ok) return null;
-  const h = (await r.json()).hits?.[0];
+  const h = ((await r.json()).hits || []).find((x) => pertinente(q, x.tags));
+  if (!h) diagnosi.push(`Pixabay: nessuna immagine pertinente per “${q}”`);
   return h ? { url: h.largeImageURL, fonte: 'Pixabay', autore: h.user, licenza: 'Pixabay Content License', pagina: h.pageURL } : null;
 }
 
@@ -134,8 +147,9 @@ async function agenteArchivista(v, scene) {
     let m = null;
     for (const q of [s.cerca, ...(s.alternative || [])]) { m = (await cercaWikimedia(q)) || (await cercaPixabay(q)); if (m) break; }
     if (!m) {
-      await log('archivista', `Nessuna immagine per “${s.cerca}”: riuso la precedente`, 'avviso');
-      if (ultima) s.src = ultima; else { s.tipo = 'citazione'; s.testo = s.didascalia || s.cerca; }
+      // nessuna immagine affidabile: la scena diventa grafica (niente foto a caso)
+      await log('archivista', `Nessuna immagine affidabile per “${s.cerca}”: la scena diventa una grafica`, 'avviso');
+      Object.assign(s, { tipo: 'citazione', testo: s.didascalia || s.cerca });
       continue;
     }
     const nome = `img/s${String(i + 1).padStart(2, '0')}.jpg`;
@@ -154,6 +168,7 @@ async function agenteArchivista(v, scene) {
     await agente('archivista', { progresso: Math.round((n / foto.length) * 100), output: { tipo: 'immagini', totale: foto.length, immagini: trovate, live: true } });
     await log('archivista', `Scena ${i + 1}: ${m.fonte}`, 'info');
   }
+  if (diagnosi.length) await log('archivista', 'Note di ricerca: ' + diagnosi.slice(0, 6).join(' · '), 'avviso');
   await finisci('archivista', { tipo: 'immagini', totale: foto.length, immagini: trovate });
   await log('archivista', `${trovate.length} immagini pronte, licenze registrate`, 'ok');
   return crediti;
@@ -185,7 +200,7 @@ async function agenteMontatore(v, scene, crediti) {
   const finale = path.join(OUT, 'documentario.mp4');
   let ultimo = 0;
   await renderMedia({
-    composition: comp, serveUrl, inputProps, codec: 'h264', crf: 18, outputLocation: finale, concurrency: null,
+    composition: comp, serveUrl, inputProps, codec: 'h264', crf: 20, outputLocation: finale, concurrency: null,
     onProgress: async ({ progress }) => {
       const p = Math.round(10 + progress * 85);
       if (p - ultimo < 3) return;
