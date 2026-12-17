@@ -403,7 +403,7 @@ async function regiaVisiva(v, scene) {
   await log('photo_editor', `Regia visiva: ${orfane.length} scene senza foto propria, scelgo grafiche e dettagli`);
   let piano = [];
   try {
-    const testo = await chiedi({ model: MODELLI.lavora, max_tokens: 20000, content: `Sei il regista visivo di un documentario professionale su “${v.titolo}”. Alcune scene non hanno una foto propria. Per ognuna scegli la soluzione visiva migliore, varia e coerente con ciò che dice il narratore. Vietato ripetere la stessa foto in due scene di fila: lo spettatore se ne accorge.
+    const testo = await chiedi({ model: MODELLI.lavora, max_tokens: 20000, content: `Sei il regista visivo di un documentario professionale su “${v.titolo}”. Alcune scene non hanno una foto propria. Per ognuna scegli la soluzione visiva migliore, varia e coerente con ciò che dice il narratore. Le foto già usate NON si ripetono: per queste scene si usano grafiche create da noi, eleganti e piene di contenuto (numeri, dati, date, luoghi, frasi chiave), come in un documentario d'autore.
 
 Foto disponibili (scena → cosa mostra):
 ${proprie.map((p) => `${p.scena}: ${p.mostra}${p.persona ? ' [' + p.persona + ']' : ''}`).join('\n')}
@@ -412,7 +412,6 @@ Scene da risolvere:
 ${orfane.map(([s, i]) => `${i}: narratore «${(s.voce || '').slice(0, 220)}» — doveva mostrare: ${s.soggetto || s.cerca?.[0] || ''}${s.persona ? ' — persona: ' + s.persona : ''}`).join('\n')}
 
 Per ogni scena una sola di queste soluzioni:
-- {"scena": n, "tipo": "dettaglio", "foto": n_foto, "fuoco": {"x":0-1,"y":0-1}} → un particolare ingrandito di una foto disponibile, SOLO se quella foto c'entra davvero con la frase
 - {"scena": n, "tipo": "numero", "valore": numero, "prefisso": "", "suffisso": "", "etichetta": "breve"} → se la frase contiene una cifra importante
 - {"scena": n, "tipo": "timeline", "titolo": "", "eventi": [{"anno": "1946", "testo": "breve"}]} → per date in sequenza (2-4 eventi)
 - {"scena": n, "tipo": "mappa", "zona": "italia|europa|mondo", "punti": [{"nome": "", "lat": 0, "lon": 0, "anno": ""}], "percorso": false} → per luoghi o espansione
@@ -434,7 +433,7 @@ Rispondi SOLO con \`\`\`json [ ... ]` });
     const prima = scene[i - 1], dopo = scene[i + 1];
     const testi = () => { delete s.didascalia; delete s.video; delete s.nome; delete s.ruolo; };
     let fatto = false;
-    if (p.tipo === 'dettaglio' && scene[p.foto]?.src) {
+    if (false) {
       const src = scene[p.foto].src;
       if (prima?.src !== src && dopo?.src !== src && (usi.get(src) || 0) < 3) {
         testi();
@@ -529,7 +528,7 @@ Poi verifica il testo a schermo: "didascalia_ok" è true solo se la didascalia d
     if (!s.src) { precedente = null; return; }
     const u = s._url || s.fonteUrl;
     const n = (usate.get(u) || 0) + 1;
-    if ((u === precedente || n > 2) && !s._fissa) { delete s.src; delete s.video; delete s.layout; delete s.fuoco; }
+    if ((u === precedente || n > 1) && !s._fissa) { delete s.src; delete s.video; delete s.layout; delete s.fuoco; }
     else { usate.set(u, n); precedente = u; }
   });
   await regiaVisiva(v, scene);
