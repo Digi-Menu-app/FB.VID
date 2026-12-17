@@ -526,7 +526,7 @@ async function apriVideo(id) {
     <div class="box"><h4>Copione</h4>
       <textarea id="copione" style="min-height:240px" placeholder="Il copione arriverà dallo Sceneggiatore…">${esc(scritto ?? v.copione ?? '')}</textarea>
       <h4 style="margin-top:16px">La tua frase personale</h4>
-      <textarea id="frase" style="min-height:70px" placeholder="Un tuo commento o un'opinione sulla storia: rende il video autentico">${esc(v.frase_sule || '')}</textarea>
+      <textarea id="frase" style="min-height:70px" placeholder="La scrivono gli agenti nel tuo stile: puoi lasciarla o cambiarla">${esc(v.frase_sule || '')}</textarea>
       <div style="margin-top:12px"><button class="btn" id="salva">Salva</button></div></div>
     <div class="sezione" style="margin-top:22px">Passaggi</div>
     <div class="passaggi">${ag.map((r) => { const a = agente(r.agente); return `

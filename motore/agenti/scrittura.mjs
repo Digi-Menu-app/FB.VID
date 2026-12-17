@@ -62,11 +62,12 @@ FINALE (chiusura memorabile e un invito naturale a seguire il canale, una frase)
 Stile: frasi brevi e ritmate, da leggere ad alta voce; domande aperte che si chiudono più avanti; dettagli concreti (nomi, luoghi, anni); nessuna citazione inventata; numeri scritti come si leggono quando serve.
 Dossier:
 ${JSON.stringify(dossier)}
-Rispondi SOLO con \`\`\`json: {"copione": "testo con le etichette", "titoli": ["3 proposte di titolo YouTube, max 60 caratteri, curiosi ma veri"]}`,
+Scrivi anche la RIFLESSIONE DI SULE: 2-4 frasi in prima persona, tono diretto e informale, come uno che parla a un amico (niente frasi da motivatore, niente retorica). Prende un fatto concreto della storia e ne tira fuori una lezione pratica per chi guarda; può chiudersi con una domanda allo spettatore. Non ripete il finale del copione.
+Rispondi SOLO con \`\`\`json: {"copione": "testo con le etichette", "titoli": ["3 proposte di titolo YouTube, max 60 caratteri, curiosi ma veri"], "riflessione": "la riflessione di Sule"}`,
   });
   const s = estraiJSON(testo);
   const parole = s.copione.split(/\s+/).length;
-  await h.salvaVideo({ copione: s.copione, metadati: { ...(v.metadati || {}), titoli_proposti: s.titoli } });
+  await h.salvaVideo({ copione: s.copione, ...(!v.frase_sule && s.riflessione ? { frase_sule: s.riflessione } : {}), metadati: { ...(v.metadati || {}), titoli_proposti: s.titoli } });
   await h.finisci('sceneggiatore', { tipo: 'copione', testo: s.copione, parole, durata: `circa ${Math.round(parole / 150)} min`, atti: 3 });
   await h.log('sceneggiatore', `Copione pronto: ${parole} parole, circa ${Math.round(parole / 150)} minuti`, 'ok');
   return s;
