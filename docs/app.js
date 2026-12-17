@@ -1,5 +1,5 @@
-import { Sala } from './sala.js?v=4';
-import { vistaOutput, DEMO } from './banco.js?v=4';
+import { Sala } from './sala.js?v=5';
+import { vistaOutput, DEMO } from './banco.js?v=5';
 
 // Chiave pubblicabile: fatta per stare nel browser. I dati sono protetti dalle regole RLS del database.
 const URL_SB = 'https://pwtevmagvvasteqtdpce.supabase.co';
@@ -238,6 +238,23 @@ function applicaStati(iniziale = false) {
   disegnaBanco();
 }
 
+// ---------- anteprime private: sb://anteprime/... diventa un link firmato valido un'ora ----------
+const urlFirmati = new Map(), urlInArrivo = new Set();
+function conUrl(o) {
+  if (!o) return o;
+  const json = JSON.stringify(o), RE = /sb:\/\/anteprime\/([^"\\]+)/g;
+  const mancanti = [...new Set([...json.matchAll(RE)].map((m) => m[1]))].filter((p) => !urlFirmati.has(p) && !urlInArrivo.has(p));
+  if (mancanti.length && sb.storage) {
+    mancanti.forEach((p) => urlInArrivo.add(p));
+    sb.storage.from('anteprime').createSignedUrls(mancanti, 3600).then(({ data }) => {
+      (data || []).forEach((d) => { if (d.signedUrl) urlFirmati.set(d.path, d.signedUrl); urlInArrivo.delete(d.path); });
+      disegnaBanco(true);
+      const c = $('.cassetto'); if (c) apriVideo(c.dataset.id);
+    });
+  }
+  return JSON.parse(json.replace(RE, (_, p) => urlFirmati.get(p) || ''));
+}
+
 // ---------- banco di regia ----------
 let bancoFirma = '';
 function statoDi(codice) {
@@ -267,7 +284,7 @@ function disegnaBanco(forza = false) {
   corpo.innerHTML = `
     <div class="banco-testa" style="--c:${scelto.colore}"><div class="av">${esc(scelto.nome[0])}</div>
       <div><b>${esc(scelto.nome)}</b><span>${esc(scelto.ruolo)} · ${esc(REP[scelto.reparto] || '')} · ${STATO[statoDi(scelto.codice)]}</span></div></div>
-    ${vistaOutput(out)}`;
+    ${vistaOutput(conUrl(out))}`;
 }
 
 async function caricaFeed() {
@@ -505,7 +522,7 @@ async function apriVideo(id) {
       <details class="passo" style="--c:${a.colore}" ${r.stato === 'al_lavoro' ? 'open' : ''}>
         <summary><div class="av">${esc(a.nome[0])}</div><div><b>${esc(a.nome)}</b><div style="font-size:12px;color:var(--mute)">${esc(a.ruolo)} · ${esc(REP[a.reparto] || '')}</div></div>
           <span class="dx chip ${r.stato === 'fatto' ? 'ok' : r.stato === 'al_lavoro' ? 'run' : r.stato === 'errore' ? 'err' : 'mute'}"><i></i>${STATO[r.stato]}${r.stato === 'al_lavoro' ? ' ' + r.progresso + '%' : ''}</span></summary>
-        <div class="corpo">${vistaOutput(r.output)}</div>
+        <div class="corpo">${vistaOutput(conUrl(r.output))}</div>
       </details>`; }).join('')}</div>
     ${file ? `<div class="box" style="margin-top:16px"><h4>File pronti</h4>${file}</div>` : ''}
     ${v.metadati ? `<div class="box" style="margin-top:16px"><h4>Titolo, descrizione e tag</h4><pre style="white-space:pre-wrap;margin:0">${esc(JSON.stringify(v.metadati, null, 2))}</pre></div>` : ''}`;

@@ -1,0 +1,6 @@
+node_modules/
+out/
+.env
+.env.*
+motore/public/voce/
+motore/public/img/
