@@ -232,7 +232,6 @@ async function agenteMontatore(v, scene, crediti) {
 
   const testoCrediti = crediti.map((c) => `Scena ${c.scena}: ${c.fonte}${c.autore ? ' — ' + c.autore : ''}${c.licenza ? ' (' + c.licenza + ')' : ''}${c.pagina ? ' ' + c.pagina : ''}`).join('\n');
   await sb.from('fv_video').update({
-    scene: video,
     output: { ...(v.output || {}), ...(download ? { 'Video completo': download } : {}) },
     metadati: { ...(v.metadati || {}), crediti_immagini: testoCrediti },
   }).eq('id', VID);
