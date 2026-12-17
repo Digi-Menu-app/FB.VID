@@ -534,7 +534,7 @@ Poi verifica il testo a schermo: "didascalia_ok" è true solo se la didascalia d
   await regiaVisiva(v, scene);
   scene.forEach((s) => { delete s._cand; delete s._riuso; delete s._url; });
   await profondita(scene);
-  if (scartate.length) await log('photo_editor', `Scartate per qualità o pertinenza: ${scartate.length} scene (riuso immagini vicine)`, 'avviso');
+  if (scartate.length) await log('photo_editor', foto.length <= 5 ? `Scartate: ${scartate.join(' · ').slice(0, 280)}` : `Scartate per qualità o pertinenza: ${scartate.length} scene (riuso immagini vicine)`, 'avviso');
   await finisci('photo_editor', { tipo: 'immagini', totale: foto.length, immagini: scelte });
   await log('photo_editor', `${crediti.length} immagini approvate su ${foto.length} scene`, 'ok');
   return crediti;
@@ -759,9 +759,10 @@ async function main() {
       await caricaMateriali();
       const scene = structuredClone(v.piano);
       const orig = structuredClone(v.scene?.scene || v.scene || []);
-      const daRifare = [], soloAnteprima = [];
+      const daRifare = [], soloAnteprima = [], prima = {};
       scene.forEach((s, i) => {
         const r = s.rifare; delete s.rifare;
+        if (r?.immagine) prima[i] = structuredClone(s);
         if (r?.immagine && orig[i]) {
           const tieni = { durata: s.durata, audio: s.audio, parole: s.parole, durataAudio: s.durataAudio, voce: s.voce };
           scene[i] = { ...orig[i], ...tieni, tipo: 'foto', nota: r.nota || '' };
@@ -772,6 +773,13 @@ async function main() {
       });
       await log('cervello', `Correzione: ${daRifare.length} scene da rifare, ${soloAnteprima.length} da aggiornare. Il resto resta com'è`);
       if (daRifare.length) await immagini(v, scene);
+      // una correzione non deve mai peggiorare: se non c'è un'immagine migliore si tiene quella di prima
+      const tenute = [];
+      for (const i of daRifare) {
+        const s = scene[i];
+        if (s.tipo !== 'foto' || !s.src || s.dettaglio) { scene[i] = prima[i]; tenute.push(i + 1); }
+      }
+      if (tenute.length) await log('photo_editor', `Scena ${tenute.join(', ')}: non ho trovato un'immagine migliore di quella attuale, la lascio com'era. Prova con un'indicazione diversa`, 'avviso');
       scene.forEach((s) => { delete s._fissa; delete s.nota; });
       await salvaMateriali(v, scene);
       await agenteStoryboard(v, scene, [...daRifare, ...soloAnteprima]);
