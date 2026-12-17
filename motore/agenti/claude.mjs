@@ -7,24 +7,67 @@ export const MODELLI = {
 const attendi = (ms) => new Promise((r) => setTimeout(r, ms));
 export const spesa = { input: 0, output: 0, ricerche: 0 };
 
+// Legge la risposta in streaming: arriva a pezzi, così le risposte lunghe (anche 10+ minuti) non vanno in timeout
+async function leggiStream(r) {
+  const blocchi = [], json = {};
+  let stop = null, usage = {}, buf = '';
+  const dec = new TextDecoder();
+  for await (const pezzo of r.body) {
+    buf += dec.decode(pezzo, { stream: true });
+    let i;
+    while ((i = buf.indexOf('\n\n')) >= 0) {
+      const ev = buf.slice(0, i); buf = buf.slice(i + 2);
+      const riga = ev.split('\n').find((l) => l.startsWith('data:'));
+      if (!riga) continue;
+      const d = JSON.parse(riga.slice(5));
+      if (d.type === 'message_start') usage = { ...d.message.usage };
+      else if (d.type === 'content_block_start') {
+        blocchi[d.index] = { ...d.content_block };
+        if ('input' in d.content_block) json[d.index] = '';
+      } else if (d.type === 'content_block_delta') {
+        const b = blocchi[d.index], x = d.delta;
+        if (x.type === 'text_delta') b.text = (b.text || '') + x.text;
+        else if (x.type === 'input_json_delta') json[d.index] += x.partial_json;
+        else if (x.type === 'citations_delta') (b.citations ||= []).push(x.citation);
+        else if (x.type === 'thinking_delta') b.thinking = (b.thinking || '') + x.thinking;
+        else if (x.type === 'signature_delta') b.signature = x.signature;
+      } else if (d.type === 'content_block_stop') {
+        if (json[d.index] !== undefined) blocchi[d.index].input = json[d.index] ? JSON.parse(json[d.index]) : {};
+      } else if (d.type === 'message_delta') {
+        stop = d.delta.stop_reason;
+        usage = { ...usage, ...d.usage };
+      } else if (d.type === 'error') throw new Error(`Claude stream: ${JSON.stringify(d.error).slice(0, 300)}`);
+    }
+  }
+  if (!stop) throw new Error('Stream interrotto prima della fine');
+  return { content: blocchi.filter(Boolean), stop_reason: stop, usage };
+}
+
 export async function chiedi({ model = MODELLI.lavora, system, content, tools, max_tokens = 8000 }) {
   const key = process.env.ANTHROPIC_API_KEY;
   if (!key) throw new Error('Manca il segreto ANTHROPIC_API_KEY');
   const messages = [{ role: 'user', content }];
   let accumulato = '', continuazioni = 0;
   for (let giro = 0; giro < 16; giro++) {
-    let r;
-    for (let t = 0; t < 5; t++) {
-      r = await fetch('https://api.anthropic.com/v1/messages', {
-        method: 'POST',
-        headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-        body: JSON.stringify({ model, max_tokens, system, messages, ...(tools ? { tools } : {}) }),
-      });
-      if (r.status !== 429 && r.status !== 529 && r.status < 500) break;
-      await attendi(4000 * (t + 1));
+    let j, ultimo;
+    for (let t = 0; t < 5 && !j; t++) {
+      try {
+        const r = await fetch('https://api.anthropic.com/v1/messages', {
+          method: 'POST',
+          headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+          body: JSON.stringify({ model, max_tokens, system, messages, stream: true, ...(tools ? { tools } : {}) }),
+        });
+        if (r.status === 429 || r.status === 529 || r.status >= 500) throw new Error(`Claude ${r.status}`);
+        if (!r.ok) { const e = new Error(`Claude ${r.status}: ${(await r.text()).slice(0, 300)}`); e.fatale = true; throw e; }
+        j = await leggiStream(r);
+      } catch (e) {
+        if (e.fatale) throw e;
+        ultimo = e;
+        console.log(`  Claude: ${e.message}, riprovo (${t + 1}/5)`);
+        await attendi(5000 * (t + 1));
+      }
     }
-    if (!r.ok) throw new Error(`Claude ${r.status}: ${(await r.text()).slice(0, 300)}`);
-    const j = await r.json();
+    if (!j) throw ultimo;
     spesa.input += j.usage?.input_tokens || 0;
     spesa.output += j.usage?.output_tokens || 0;
     spesa.ricerche += j.usage?.server_tool_use?.web_search_requests || 0;
