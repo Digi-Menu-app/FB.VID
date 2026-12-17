@@ -1,5 +1,5 @@
-import { Sala } from './sala.js?v=6';
-import { vistaOutput, DEMO } from './banco.js?v=6';
+import { Sala } from './sala.js?v=7';
+import { vistaOutput, DEMO } from './banco.js?v=7';
 
 // Chiave pubblicabile: fatta per stare nel browser. I dati sono protetti dalle regole RLS del database.
 const URL_SB = 'https://pwtevmagvvasteqtdpce.supabase.co';
@@ -21,6 +21,7 @@ const I = {
   idee: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg>',
   agenti: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3 20a6 6 0 0 1 12 0"/><circle cx="17.5" cy="9" r="2.4"/><path d="M15.5 14.5A5 5 0 0 1 21 19"/></svg>',
   impostazioni: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-2.7 1.1V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-2.7-1.1l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.6 1.6 0 0 0 3.6 15H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.1-2.7l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.6 1.6 0 0 0 9.7 4.4V4a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 2.7 1.1l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0 1.1 2.7H21a2 2 0 1 1 0 4h-.1z"/></svg>',
+  canali: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="M10 9.5v5l4.5-2.5z"/></svg>',
   play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>',
   stop: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>',
   piu: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
@@ -43,7 +44,7 @@ const STATO = { in_attesa: 'In attesa', al_lavoro: 'Al lavoro', fatto: 'Fatto', 
 const chipFase = (f) => `<span class="chip ${['approvazione_copione', 'approvazione_finale'].includes(f) ? '' : f === 'errore' ? 'err' : ['pronto', 'pubblicato'].includes(f) ? 'ok' : f === 'idea' ? 'mute' : 'run'}"><i></i>${FASI[f]}</span>`;
 
 // ---------- stato dell'app ----------
-const S = { utente: null, agenti: [], video: [], lavori: [], pagina: 'ufficio', videoUfficio: null, agenteSel: null, demo: null, feedDemo: [], demoOut: {}, pin: null };
+const S = { canali: [], canale: (() => { try { return localStorage.getItem('fbvid_canale'); } catch { return null; } })(), utente: null, agenti: [], video: [], lavori: [], pagina: 'ufficio', videoUfficio: null, agenteSel: null, demo: null, feedDemo: [], demoOut: {}, pin: null };
 const REP = { youtube: 'YouTube', tiktok: 'TikTok', instagram: 'Instagram' };
 let ufficio = null, statiPrecedenti = new Map();
 const agente = (c) => S.agenti.find((a) => a.codice === c) || { codice: c, nome: c, ruolo: '', colore: '#888888' };
@@ -80,17 +81,19 @@ function schermataLogin() {
 }
 
 function guscio() {
-  const voci = [['ufficio', 'Sala di controllo'], ['produzioni', 'Produzioni'], ['idee', 'Idee'], ['agenti', 'Agenti'], ['impostazioni', 'Impostazioni']];
+  const voci = [['ufficio', 'Sala di controllo'], ['produzioni', 'Produzioni'], ['idee', 'Idee'], ['agenti', 'Agenti'], ['canali', 'Canali'], ['impostazioni', 'Impostazioni']];
   $('#radice').innerHTML = `
     <div class="app">
       <aside>
         <div class="marchio serif">FB<span>.</span>VID<small>AI PRODUCTION STUDIO</small></div>
+        <div class="sel-canale"><label>Canale</label><select id="selCanale"></select></div>
         <nav class="nav">${voci.map(([k, t]) => `<button data-p="${k}">${I[k]}<span>${t}</span>${k === 'produzioni' ? '<b class="conta nascosto" id="contaTuo"></b>' : ''}</button>`).join('')}</nav>
         <div class="utente"><div class="av">${esc(S.utente.email[0].toUpperCase())}</div><div>${esc(S.utente.email)}</div><button class="btn sm ghost" id="esci" title="Esci">Esci</button></div>
       </aside>
       <main id="pagina"></main>
     </div>`;
   $$('.nav button').forEach((b) => (b.onclick = () => vai(b.dataset.p)));
+  $('#selCanale').onchange = async (e) => { S.canale = e.target.value; try { localStorage.setItem('fbvid_canale', S.canale); } catch {} fermaDemo(); S.videoUfficio = null; await caricaTutto(); vai(S.pagina); };
   $('#esci').onclick = async () => { await sb.auth.signOut(); location.hash = ''; location.reload(); };
   window.onhashchange = () => { const p = location.hash.slice(1); if (p && p !== S.pagina) vai(p); };
 }
@@ -106,9 +109,16 @@ function vai(p) {
 
 // ---------- dati ----------
 async function caricaTutto() {
+  const { data: canali } = await sb.from('fv_canali').select('*').order('ordine');
+  S.canali = canali || [];
+  if (!S.canali.find((c) => c.id === S.canale)) S.canale = (S.canali.find((c) => c.stato === 'attivo') || S.canali[0])?.id || null;
+  const sel = $('#selCanale');
+  if (sel) sel.innerHTML = S.canali.map((c) => `<option value="${c.id}" ${c.id === S.canale ? 'selected' : ''}>${esc(c.nome)}${c.stato === 'attivo' ? '' : ' (in pausa)'}</option>`).join('');
+  let qv = sb.from('fv_video').select('*').order('creato_il', { ascending: false });
+  if (S.canale) qv = qv.eq('canale_id', S.canale);
   const [a, v, l] = await Promise.all([
     sb.from('fv_agenti').select('*').order('ordine'),
-    sb.from('fv_video').select('*').order('creato_il', { ascending: false }),
+    qv,
     sb.from('fv_agente_lavoro').select('*').order('ordine'),
   ]);
   if (v.error) { $('#pagina').innerHTML = '<div class="vuoto">Questo account non ha accesso a FB.VID.</div>'; return; }
@@ -482,7 +492,7 @@ function nuovoVideo(prefill = {}) {
   (v, chiudi) => {
     $('#ok', v).onclick = async () => {
       const titolo = $('#t', v).value.trim(); if (!titolo) return $('#t', v).focus();
-      const { data, error } = await sb.from('fv_video').insert({ titolo, argomento: $('#a', v).value.trim() || null }).select().single();
+      const { data, error } = await sb.from('fv_video').insert({ titolo, argomento: $('#a', v).value.trim() || null, canale_id: S.canale }).select().single();
       if (error) return toast('Errore: ' + error.message);
       chiudi(); await caricaTutto(); aggiorna(); apriVideo(data.id); toast('Produzione creata');
       prefill.dopo?.(data);
@@ -654,5 +664,44 @@ async function paginaImpostazioni() {
   }));
 }
 
-const PAGINE = { ufficio: paginaUfficio, produzioni: paginaProduzioni, idee: paginaIdee, agenti: paginaAgenti, impostazioni: paginaImpostazioni };
+// =====================================================================
+// CANALI
+// =====================================================================
+function paginaCanali() {
+  $('#pagina').innerHTML = `
+    <div class="testa-pag"><div><h1 class="serif">Canali</h1><p>Gli stessi agenti lavorano per tutti i canali. Ogni canale ha la sua nicchia, la sua voce e il suo manuale di stile.</p></div>
+      <div class="dx"><button class="btn oro" id="nuovoC">${I.piu} Nuovo canale</button></div></div>
+    <div class="griglia-ag">${S.canali.map((c) => `
+      <div class="ag ${c.stato === 'attivo' ? '' : 'spento'}" style="--c:${c.colore}">
+        <div class="top"><div class="av">${esc(c.nome[0])}</div><div><h4>${esc(c.nome)}</h4><div class="ruolo">${esc(c.handle || 'handle da definire')}</div></div></div>
+        <p>${esc(c.nicchia)}</p>
+        ${c.note ? `<p style="color:var(--mute);font-size:12px">${esc(c.note)}</p>` : ''}
+        <div class="piede"><span class="chip ${c.stato === 'attivo' ? 'ok' : 'mute'}"><i></i>${c.stato === 'attivo' ? 'Attivo' : 'In pausa'}</span>${c.monetizzato ? '<span class="chip">Monetizzato</span>' : ''}<span class="chip mute">${c.voice_id ? 'Voce impostata' : 'Voce da scegliere'}</span>
+          <button class="btn sm ghost" data-c="${c.id}" style="margin-left:auto">Modifica</button></div>
+      </div>`).join('')}</div>`;
+  $('#nuovoC').onclick = () => schedaCanale();
+  $$('[data-c]').forEach((b) => (b.onclick = () => schedaCanale(S.canali.find((c) => c.id === b.dataset.c))));
+}
+
+function schedaCanale(c = null) {
+  modale(`
+    <h2 class="serif">${c ? 'Modifica ' + esc(c.nome) : 'Nuovo canale'}</h2>
+    <div class="riga"><div><label>Nome</label><input id="n" value="${esc(c?.nome || '')}"></div><div><label>Handle</label><input id="h" value="${esc(c?.handle || '')}" placeholder="@nome"></div></div>
+    <label>Nicchia</label><textarea id="ni" style="min-height:70px">${esc(c?.nicchia || '')}</textarea>
+    <div class="riga"><div><label>Stato</label><select id="st"><option value="attivo" ${c?.stato === 'attivo' ? 'selected' : ''}>Attivo</option><option value="in_pausa" ${c?.stato !== 'attivo' ? 'selected' : ''}>In pausa</option></select></div>
+      <div><label>Monetizzato</label><select id="mo"><option value="si" ${c?.monetizzato ? 'selected' : ''}>Sì</option><option value="no" ${!c?.monetizzato ? 'selected' : ''}>No</option></select></div></div>
+    <div class="riga"><div><label>Voice ID ElevenLabs</label><input id="vo" value="${esc(c?.voice_id || '')}"></div><div><label>Colore</label><input id="co" type="color" value="${esc(c?.colore || '#d4a24c')}" style="height:42px;padding:4px"></div></div>
+    <label>Regole di stile del canale (una per riga)</label><textarea id="ma">${esc((c?.manuale || []).join('\n'))}</textarea>
+    <label>Note</label><textarea id="no" style="min-height:60px">${esc(c?.note || '')}</textarea>
+    <div class="azioni"><button class="btn" data-chiudi>Annulla</button><button class="btn oro" id="ok">Salva</button></div>`,
+  (m, chiudi) => ($('#ok', m).onclick = async () => {
+    const dati = { nome: $('#n', m).value.trim(), handle: $('#h', m).value.trim() || null, nicchia: $('#ni', m).value.trim(), stato: $('#st', m).value, monetizzato: $('#mo', m).value === 'si', voice_id: $('#vo', m).value.trim() || null, colore: $('#co', m).value, manuale: $('#ma', m).value.split('\n').map((x) => x.trim()).filter(Boolean), note: $('#no', m).value.trim() || null };
+    if (!dati.nome || !dati.nicchia) return toast('Servono nome e nicchia');
+    const { error } = c ? await sb.from('fv_canali').update(dati).eq('id', c.id) : await sb.from('fv_canali').insert({ ...dati, ordine: S.canali.length + 1 });
+    if (error) return toast('Errore: ' + error.message);
+    chiudi(); await caricaTutto(); paginaCanali(); toast('Canale salvato');
+  }));
+}
+
+const PAGINE = { ufficio: paginaUfficio, produzioni: paginaProduzioni, idee: paginaIdee, agenti: paginaAgenti, canali: paginaCanali, impostazioni: paginaImpostazioni };
 avvio();

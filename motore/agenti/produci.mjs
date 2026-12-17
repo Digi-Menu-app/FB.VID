@@ -25,7 +25,7 @@ const need = (k) => { const v = process.env[k]; if (!v) throw new Error(`Manca i
 const sb = createClient(process.env.SUPABASE_URL || 'https://pwtevmagvvasteqtdpce.supabase.co', need('SUPABASE_SERVICE_KEY'), { auth: { persistSession: false } });
 
 // ---------- strumenti comuni ----------
-let VID = null;
+let VID = null, CANALE = null;
 const log = async (agente, messaggio, livello = 'info') => {
   console.log(`[${agente}] ${messaggio}`);
   await sb.from('fv_registro').insert({ video_id: VID, agente, livello, messaggio });
@@ -50,7 +50,7 @@ const minuti = (s) => `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`;
 async function agenteVoce(v, scene) {
   await inizia('voce');
   const { data: imp } = await sb.from('fv_impostazioni').select('valore').eq('chiave', 'voce').single();
-  const voiceId = imp?.valore?.voice_id;
+  const voiceId = CANALE?.voice_id || imp?.valore?.voice_id;
   if (!voiceId) throw new Error('Manca il Voice ID nelle impostazioni');
   mkdirSync(path.join(PUB, 'voce'), { recursive: true });
   const conVoce = scene.filter((s) => s.voce?.trim());
@@ -319,7 +319,8 @@ async function main() {
   if (!v) { console.log('Nessuna produzione da lavorare.'); return; }
   VID = v.id;
   const { data: man } = await sb.from('fv_impostazioni').select('valore').eq('chiave', 'manuale').maybeSingle();
-  const h = { log, agente, inizia, finisci, manuale: man?.valore?.regole || [], salvaVideo: (campi) => sb.from('fv_video').update(campi).eq('id', VID) };
+  if (v.canale_id) CANALE = (await sb.from('fv_canali').select('*').eq('id', v.canale_id).maybeSingle()).data;
+  const h = { log, agente, inizia, finisci, canale: CANALE, manuale: [...(man?.valore?.regole || []), ...(CANALE?.manuale || [])], salvaVideo: (campi) => sb.from('fv_video').update(campi).eq('id', VID) };
   console.log(`Produzione: ${v.titolo} (${VID}), fase ${v.fase}`);
   try {
     if (v.fase === 'ricerca' || v.fase === 'copione') {

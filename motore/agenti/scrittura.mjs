@@ -1,11 +1,11 @@
 // FB.VID — agenti che scrivono: Ricercatore, Sceneggiatore, Regista (Claude).
 import { chiedi, estraiJSON, MODELLI } from './claude.mjs';
 
-const BASE = `Lavori per FB.VID, uno studio di documentari per YouTube in italiano su aziende, brand e imprenditori.
-Principio guida: VIDEOMAKER PROFESSIONISTI. Il risultato deve essere all'altezza di uno studio cinematografico.
-Regole fisse: solo fatti veri e verificati; mai inventare date, cifre, citazioni o dettagli; niente consigli di investimento; tono da documentario, coinvolgente ma serio.`;
-
 const manuale = (m) => (m?.length ? `\nManuale di stile dello studio (lezioni imparate, rispettale):\n- ${m.join('\n- ')}` : '');
+const base = (h) => `Lavori per FB.VID, uno studio di documentari AI. Stai producendo per il canale YouTube “${h.canale?.nome || 'BOOM!SUCCESS'}” (lingua: ${h.canale?.lingua || 'it'}).
+Nicchia del canale: ${h.canale?.nicchia || 'documentari su aziende, brand e imprenditori'}.
+Principio guida: VIDEOMAKER PROFESSIONISTI. Il risultato deve essere all'altezza di uno studio cinematografico.
+Regole fisse: solo fatti veri e verificati; mai inventare date, cifre, citazioni o dettagli; niente consigli di investimento; tono da documentario, coinvolgente ma serio.` + manuale(h.manuale);
 
 // ---------- RICERCATORE ----------
 export async function agenteRicercatore(h, v) {
@@ -15,7 +15,7 @@ export async function agenteRicercatore(h, v) {
   const testo = await chiedi({
     model: MODELLI.lavora,
     max_tokens: 16000,
-    system: BASE + manuale(h.manuale),
+    system: base(h),
     tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: 20 }],
     content: `Sei il RICERCATORE. Argomento del documentario: “${v.titolo}”${v.argomento ? ` (${v.argomento})` : ''}.
 Cerca sul web fonti affidabili (siti ufficiali, giornali autorevoli, enciclopedie, archivi). Incrocia le date importanti su almeno due fonti.
@@ -50,7 +50,7 @@ export async function agenteSceneggiatore(h, v, dossier) {
   const testo = await chiedi({
     model: MODELLI.ragiona,
     max_tokens: 20000,
-    system: BASE + manuale(h.manuale),
+    system: base(h),
     content: `Sei lo SCENEGGIATORE. Scrivi il copione completo del documentario “${v.titolo}” usando SOLO i fatti del dossier qui sotto.
 Lunghezza: 1.800-2.200 parole parlate (12-15 minuti).
 Struttura obbligatoria, con queste etichette su righe proprie:
@@ -81,7 +81,7 @@ export async function agenteRegista(h, v) {
   const testo = await chiedi({
     model: MODELLI.ragiona,
     max_tokens: 40000,
-    system: BASE + manuale(h.manuale),
+    system: base(h),
     content: `Sei il REGISTA. Trasforma il copione approvato in una lista di scene per il nostro motore di montaggio.
 REGOLE:
 1. Ogni frase del copione deve finire, parola per parola e in ordine, nel campo "voce" di una scena. Non saltare niente e non aggiungere frasi tue (le etichette GANCIO/ATTO/FINALE non si leggono).

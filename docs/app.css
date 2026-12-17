@@ -269,3 +269,8 @@ main{min-width:0;padding:26px 30px 60px}
 .passo>summary .dx{margin-left:auto}
 .passo .corpo{padding:4px 16px 16px}
 .ufficio-wrap>div,.b-social>div,.banco,.banco-corpo{min-width:0}
+
+.sel-canale{padding:0 10px 16px}
+.sel-canale label{display:block;font-size:10px;letter-spacing:2px;text-transform:uppercase;color:var(--mute2);margin-bottom:6px}
+.sel-canale select{padding:8px 10px;font-weight:600}
+@media(max-width:900px){.sel-canale{padding:0 6px}.sel-canale label{display:none}.sel-canale select{width:auto;max-width:170px}}
