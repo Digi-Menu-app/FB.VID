@@ -199,10 +199,22 @@ async function ritrattoWikidata(nome) {
   return ris;
 }
 
+// Pixabay: massimo ~100 richieste al minuto → coda con una richiesta ogni 0,7 s e un nuovo tentativo se rifiuta
+let codaPixabay = Promise.resolve();
+const pixabay = (u) => {
+  const turno = codaPixabay.then(() => new Promise((r) => setTimeout(r, 700)));
+  codaPixabay = turno;
+  return turno.then(async () => {
+    let r = await fetch(u);
+    if (r.status === 429) { await new Promise((x) => setTimeout(x, 30000)); r = await fetch(u); }
+    return r;
+  });
+};
+
 async function cercaPixabay(q, quanti = 3) {
   const u = new URL('https://pixabay.com/api/');
   Object.entries({ key: need('PIXABAY_API_KEY'), q: q.slice(0, 99), image_type: 'photo', per_page: '6', safesearch: 'true' }).forEach(([k, v]) => u.searchParams.set(k, v));
-  const r = await fetch(u);
+  const r = await pixabay(u);
   if (!r.ok) return [];
   return ((await r.json()).hits || []).slice(0, quanti).map((h) => ({ url: h.largeImageURL, w: h.imageWidth, h: h.imageHeight, titolo: h.tags, descrizione: `Pixabay, tag: ${h.tags}`, fonte: 'Pixabay', autore: h.user, licenza: 'Pixabay Content License', pagina: h.pageURL }));
 }
@@ -227,7 +239,7 @@ async function cercaOpenverse(q, quanti = 3) {
 async function cercaPixabayVideo(q, quanti = 2) {
   const u = new URL('https://pixabay.com/api/videos/');
   Object.entries({ key: need('PIXABAY_API_KEY'), q: q.slice(0, 99), per_page: '6', safesearch: 'true' }).forEach(([k, v]) => u.searchParams.set(k, v));
-  const r = await fetch(u);
+  const r = await pixabay(u);
   if (!r.ok) return [];
   return ((await r.json()).hits || []).filter((h) => h.duration >= 6).slice(0, quanti).map((h) => {
     const f = h.videos?.large?.url && h.videos.large.width >= 1920 ? h.videos.large : h.videos?.medium;
