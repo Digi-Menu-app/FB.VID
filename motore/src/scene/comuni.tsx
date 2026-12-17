@@ -26,6 +26,18 @@ export const Pellicola: React.FC = () => {
           mixBlendMode: "overlay",
         }}
       />
+      {/* luce che filtra dal bordo, lenta e irregolare come sulla pellicola */}
+      <AbsoluteFill
+        style={{
+          background: `radial-gradient(ellipse at ${-5 + 10 * Math.sin(f / 210)}% ${30 + 25 * Math.sin(f / 157)}%, rgba(255,150,70,0.9), rgba(255,120,40,0) 45%)`,
+          opacity: Math.max(0, Math.sin(f / 260) * Math.sin(f / 97)) * 0.10,
+          mixBlendMode: "screen",
+        }}
+      />
+      {/* polvere: qualche granello raro */}
+      {random(`d${f}`) > 0.82 && (
+        <div style={{ position: "absolute", left: `${random(`dx${f}`) * 100}%`, top: `${random(`dy${f}`) * 100}%`, width: 2 + random(`dw${f}`) * 3, height: 2 + random(`dh${f}`) * 3, borderRadius: 3, background: "rgba(255,248,230,0.55)", filter: "blur(0.6px)" }} />
+      )}
       <AbsoluteFill
         style={{ background: "radial-gradient(ellipse at center, rgba(0,0,0,0) 55%, rgba(0,0,0,0.55) 100%)" }}
       />

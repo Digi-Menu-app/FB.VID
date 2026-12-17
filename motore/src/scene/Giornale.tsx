@@ -2,20 +2,22 @@ import React from "react";
 import { AbsoluteFill, interpolate, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
 import { TEMA } from "../tema";
 import { ease, useEntrata } from "./comuni";
+import { Fondo, decimaliDi, numeroIt, oro } from "./look";
 
 // Ritaglio di giornale d'epoca: arriva ruotato, la camera si avvicina al titolo
-export const Giornale: React.FC<{ testata: string; data: string; titolo: string; sottotitolo?: string; ricostruzione?: boolean }> = ({ testata, data, titolo, sottotitolo, ricostruzione }) => {
+export const Giornale: React.FC<{ testata: string; data: string; titolo: string; sottotitolo?: string; ricostruzione?: boolean; corpo?: string }> = ({ testata, data, titolo, sottotitolo, ricostruzione, corpo }) => {
   const f = useCurrentFrame();
   const { width, height, durationInFrames } = useVideoConfig();
   const verticale = height > width;
   const a = useEntrata(0, 24);
-  const z = interpolate(f, [0, durationInFrames], verticale ? [0.92, 1.04] : [0.84, 0.96], { easing: ease });
-  const evid = interpolate(f, [30, 52], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp", easing: ease });
-  const W = verticale ? 900 : 1060;
+  const z = interpolate(f, [0, durationInFrames], verticale ? [0.94, 1.08] : [0.92, 1.12], { easing: ease });
+  const evid = interpolate(f, [26, 46], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp", easing: ease });
+  const W = verticale ? 920 : 1180;
+  const testoColonne = (corpo || sottotitolo || titolo).replace(/\s+/g, " ");
 
   return (
-    <AbsoluteFill style={{ background: "#16120d", justifyContent: "center", alignItems: "center" }}>
-      <AbsoluteFill style={{ background: "radial-gradient(ellipse at 50% 40%, rgba(212,162,76,0.18), transparent 60%)" }} />
+    <AbsoluteFill style={{ justifyContent: "center", alignItems: "center" }}>
+      <Fondo intensita={0.8} />
       <div
         style={{
           width: W,
@@ -24,8 +26,9 @@ export const Giornale: React.FC<{ testata: string; data: string; titolo: string;
           backgroundImage: `url(${staticFile("fx/carta.png")})`,
           backgroundSize: "cover",
           color: TEMA.inchiostro,
-          boxShadow: "0 40px 80px rgba(0,0,0,0.65)",
-          transform: `scale(${z}) rotate(${interpolate(a, [0, 1], [-7, -1.5])}deg) translateY(${(1 - a) * 120 - (verticale ? 120 : 40)}px)`,
+          boxShadow: "0 50px 110px rgba(0,0,0,0.75), 0 0 0 1px rgba(0,0,0,0.2)",
+          transformOrigin: "50% 30%",
+          transform: `perspective(1800px) rotateX(${interpolate(a, [0, 1], [14, 4])}deg) scale(${z}) rotate(${interpolate(a, [0, 1], [-6, -1.2])}deg) translateY(${(1 - a) * 160 + (verticale ? -80 : -30)}px)`,
           opacity: a,
           clipPath: "polygon(0% 1%, 4% 0%, 12% 1.2%, 25% 0.2%, 40% 1%, 55% 0%, 70% 1.1%, 85% 0.3%, 100% 1%, 99.4% 30%, 100% 60%, 99.3% 100%, 80% 99%, 60% 100%, 40% 98.9%, 20% 100%, 0% 99%, 0.6% 60%, 0% 30%)",
         }}
@@ -38,7 +41,7 @@ export const Giornale: React.FC<{ testata: string; data: string; titolo: string;
           <span>Edizione del mattino</span>
         </div>
         <div style={{ position: "relative", marginTop: 34 }}>
-          <div style={{ position: "absolute", left: -10, right: -10, top: "18%", height: "64%", background: "rgba(212,162,76,0.55)", transformOrigin: "left", transform: `scaleX(${evid})`, mixBlendMode: "multiply" }} />
+          <div style={{ position: "absolute", left: -14, right: -14, bottom: "2%", height: "34%", background: "linear-gradient(180deg, rgba(232,190,90,0.0), rgba(232,190,90,0.75) 20%, rgba(220,170,70,0.7) 85%, rgba(220,170,70,0))", transformOrigin: "left", transform: `scaleX(${evid}) skewX(-8deg)`, mixBlendMode: "multiply", borderRadius: 6 }} />
           <div style={{ position: "relative", fontFamily: "'Playfair Display', serif", fontWeight: 900, fontSize: verticale ? 92 : 100, lineHeight: 1.02, textAlign: "center" }}>
             {titolo}
           </div>
@@ -48,14 +51,8 @@ export const Giornale: React.FC<{ testata: string; data: string; titolo: string;
             {sottotitolo}
           </div>
         )}
-        <div style={{ display: "flex", gap: 30, marginTop: 30, opacity: 0.55 }}>
-          {[0, 1, 2].map((c) => (
-            <div key={c} style={{ flex: 1 }}>
-              {Array.from({ length: 7 }).map((_, r) => (
-                <div key={r} style={{ height: 8, background: TEMA.inchiostro, marginBottom: 10, width: `${70 + ((r * 37 + c * 13) % 30)}%`, opacity: 0.5 }} />
-              ))}
-            </div>
-          ))}
+        <div style={{ columnCount: 3, columnGap: 34, marginTop: 30, fontFamily: "Georgia, serif", fontSize: 17, lineHeight: 1.45, textAlign: "justify", opacity: 0.72, height: verticale ? 260 : 210, overflow: "hidden", filter: "blur(0.4px)" }}>
+          {Array.from({ length: 4 }).map(() => testoColonne).join(" ")}
         </div>
       </div>
       {ricostruzione && (
@@ -67,27 +64,39 @@ export const Giornale: React.FC<{ testata: string; data: string; titolo: string;
   );
 };
 
-// Numero grande che conta fino al valore
+// Numero grande in oro metallico che conta fino al valore (con i decimali giusti, formato italiano)
 export const Numero: React.FC<{ valore: number; prefisso?: string; suffisso?: string; etichetta: string; separatore?: boolean }> = ({ valore, prefisso = "", suffisso = "", etichetta, separatore = true }) => {
   const f = useCurrentFrame();
   const { width, height, durationInFrames } = useVideoConfig();
   const verticale = height > width;
-  const p = interpolate(f, [6, Math.min(70, durationInFrames - 20)], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp", easing: ease });
-  const v = Math.round(valore * p);
-  const testo = separatore ? v.toLocaleString("it-IT") : String(v);
-  const e = useEntrata(40, 20);
-  const z = interpolate(f, [0, durationInFrames], [1, 1.06]);
+  const fine = Math.min(64, durationInFrames - 24);
+  const p = interpolate(f, [8, fine], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp", easing: ease });
+  const dec = decimaliDi(valore);
+  const anno = !separatore || (Number.isInteger(valore) && valore >= 1000 && valore <= 2100 && !suffisso && !prefisso);
+  const testo = anno ? String(Math.round(valore * p)) : numeroIt(valore * p, dec, separatore);
+  const arrivo = interpolate(f, [fine, fine + 10], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
+  const e = useEntrata(fine - 6, 22);
+  const z = interpolate(f, [0, durationInFrames], [1, 1.05]);
+  const lungo = (prefisso + testo + suffisso).length > 9;
   return (
-    <AbsoluteFill style={{ background: `radial-gradient(ellipse at 50% 45%, #2a2118 0%, ${TEMA.sfondo} 70%)`, justifyContent: "center", alignItems: "center", transform: `scale(${z})` }}>
-      <div style={{ fontFamily: TEMA.fontTitolo, fontWeight: 900, fontSize: verticale ? 240 : 300, color: TEMA.accento, letterSpacing: -4, fontVariantNumeric: "tabular-nums", textShadow: `0 0 60px rgba(212,162,76,${0.35 * p})` }}>
-        {prefisso}
-        {testo}
-        {suffisso}
-      </div>
-      <div style={{ width: 300 * e, height: 2, background: TEMA.accento, margin: "10px 0 30px" }} />
-      <div style={{ fontFamily: TEMA.fontTesto, fontWeight: 600, fontSize: verticale ? 46 : 40, letterSpacing: 6, textTransform: "uppercase", color: TEMA.testo, opacity: e, textAlign: "center", padding: "0 60px" }}>
-        {etichetta}
-      </div>
+    <AbsoluteFill>
+      <Fondo />
+      <AbsoluteFill style={{ justifyContent: "center", alignItems: "center", transform: `scale(${z})` }}>
+        {/* anello di luce che si chiude all'arrivo */}
+        <div style={{ position: "absolute", width: 760, height: 760, borderRadius: "50%", border: "1px solid rgba(212,162,76,0.25)", transform: `scale(${0.8 + 0.2 * p})`, opacity: 0.6 * (1 - arrivo * 0.5) }} />
+        <div style={{ position: "absolute", width: 760, height: 760, borderRadius: "50%", background: `conic-gradient(rgba(247,220,151,0.55) ${p * 360}deg, transparent 0deg)`, WebkitMask: "radial-gradient(circle, transparent 378px, #000 379px, #000 381px, transparent 382px)", mask: "radial-gradient(circle, transparent 378px, #000 379px, #000 381px, transparent 382px)" }} />
+        <div style={{ fontFamily: TEMA.fontTitolo, fontWeight: 900, fontSize: verticale ? 210 : lungo ? 220 : 280, letterSpacing: -4, fontVariantNumeric: "tabular-nums", lineHeight: 1, transform: `scale(${1 + 0.04 * Math.sin(arrivo * Math.PI)})`, ...oro(f) }}>
+          {prefisso}{testo}{suffisso}
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 18, margin: "34px 0 26px" }}>
+          <div style={{ width: 130 * e, height: 1, background: TEMA.accento }} />
+          <div style={{ width: 7, height: 7, background: TEMA.accento, transform: `rotate(45deg) scale(${e})` }} />
+          <div style={{ width: 130 * e, height: 1, background: TEMA.accento }} />
+        </div>
+        <div style={{ fontFamily: TEMA.fontTesto, fontWeight: 600, fontSize: verticale ? 42 : 32, letterSpacing: interpolate(e, [0, 1], [14, 7]), textTransform: "uppercase", color: TEMA.testo, opacity: e, textAlign: "center", padding: "0 80px", maxWidth: 1300 }}>
+          {etichetta}
+        </div>
+      </AbsoluteFill>
     </AbsoluteFill>
   );
 };

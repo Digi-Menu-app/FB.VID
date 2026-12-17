@@ -2,98 +2,120 @@ import React from "react";
 import { AbsoluteFill, interpolate, useCurrentFrame, useVideoConfig } from "remotion";
 import { TEMA } from "../tema";
 import { ease, useEntrata } from "./comuni";
+import { Fondo, Lampo, oro } from "./look";
 
-const Fondo: React.FC = () => {
-  const f = useCurrentFrame();
-  return (
-    <AbsoluteFill
-      style={{
-        background: `radial-gradient(ellipse at ${50 + Math.sin(f / 60) * 6}% 45%, #2a2118 0%, ${TEMA.sfondo} 70%)`,
-      }}
-    />
-  );
-};
+const clamp = { extrapolateLeft: "clamp", extrapolateRight: "clamp" } as const;
+
+// Bande cinematografiche che si aprono
+const Bande: React.FC<{ apertura: number }> = ({ apertura }) => (
+  <>
+    <div style={{ position: "absolute", left: 0, right: 0, top: 0, height: `${12 * (1 - apertura) + 7}%`, background: "#000" }} />
+    <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: `${12 * (1 - apertura) + 7}%`, background: "#000" }} />
+  </>
+);
 
 export const Intro: React.FC<{ titolo: string; sottotitolo?: string }> = ({ titolo, sottotitolo }) => {
   const f = useCurrentFrame();
   const { width, height, durationInFrames } = useVideoConfig();
   const verticale = height > width;
-  const linea = useEntrata(4, 26);
-  const parole = titolo.split(" ");
-  const sub = useEntrata(26, 20);
-  const uscita = interpolate(f, [durationInFrames - 12, durationInFrames], [1, 0], { extrapolateLeft: "clamp" });
-  const scala = interpolate(f, [0, durationInFrames], [1, 1.04]);
-
+  const apertura = useEntrata(0, 40);
+  const riga = useEntrata(14, 30);
+  const sub = useEntrata(34, 24);
+  const uscita = interpolate(f, [durationInFrames - 14, durationInFrames], [1, 0], clamp);
+  const scala = interpolate(f, [0, durationInFrames], [1.02, 1.08]);
+  // titolo che sale da dietro una maschera, lettera per lettera
+  const lettere = titolo.split("");
   return (
     <AbsoluteFill style={{ opacity: uscita }}>
-      <Fondo />
+      <Fondo intensita={1.1} />
       <AbsoluteFill style={{ justifyContent: "center", alignItems: "center", transform: `scale(${scala})`, padding: verticale ? 70 : 160 }}>
-        <div style={{ width: (verticale ? 300 : 420) * linea, height: 2, background: TEMA.accento, marginBottom: 40 }} />
-        <div style={{ textAlign: "center", fontFamily: TEMA.fontTitolo, fontWeight: 900, fontSize: verticale ? 104 : 104, lineHeight: 1.08, color: TEMA.testo }}>
-          {parole.map((w, i) => {
-            const e = interpolate(f, [8 + i * 3, 26 + i * 3], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp", easing: ease });
-            return (
-              <span key={i} style={{ display: "inline-block", opacity: e, transform: `translateY(${(1 - e) * 30}px)`, filter: `blur(${(1 - e) * 8}px)`, marginRight: "0.25em" }}>
-                {w}
-              </span>
-            );
-          })}
+        <div style={{ overflow: "hidden", padding: "0 0.1em 0.12em" }}>
+          <div style={{ fontFamily: TEMA.fontTitolo, fontWeight: 900, fontSize: verticale ? 130 : titolo.length > 16 ? 120 : 170, lineHeight: 1, letterSpacing: interpolate(f, [0, durationInFrames], [6, 2]), textAlign: "center", whiteSpace: verticale ? "normal" : "nowrap" }}>
+            {lettere.map((c, i) => {
+              const e = interpolate(f, [6 + i * 1.6, 30 + i * 1.6], [0, 1], { ...clamp, easing: ease });
+              return <span key={i} style={{ display: "inline-block", transform: `translateY(${(1 - e) * 105}%)`, ...oro(f + i * 2) }}>{c === " " ? "\u00a0" : c}</span>;
+            })}
+          </div>
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 22, marginTop: 34 }}>
+          <div style={{ width: 160 * riga, height: 1, background: `linear-gradient(90deg, transparent, ${TEMA.accento})` }} />
+          <div style={{ width: 8, height: 8, transform: `rotate(45deg) scale(${riga})`, background: TEMA.accento }} />
+          <div style={{ width: 160 * riga, height: 1, background: `linear-gradient(90deg, ${TEMA.accento}, transparent)` }} />
         </div>
         {sottotitolo && (
-          <div style={{ marginTop: 34, fontFamily: TEMA.fontTesto, fontWeight: 600, fontSize: verticale ? 40 : 30, letterSpacing: 10, textTransform: "uppercase", color: TEMA.accento, opacity: sub }}>
+          <div style={{ marginTop: 30, fontFamily: TEMA.fontTesto, fontWeight: 600, fontSize: verticale ? 38 : 28, letterSpacing: interpolate(sub, [0, 1], [18, 9]), textTransform: "uppercase", color: TEMA.testo, opacity: sub * 0.9, textAlign: "center" }}>
             {sottotitolo}
           </div>
         )}
       </AbsoluteFill>
+      {!verticale && <Bande apertura={apertura} />}
+      <Lampo durata={18} />
     </AbsoluteFill>
   );
 };
 
 export const Capitolo: React.FC<{ numero: number; titolo: string }> = ({ numero, titolo }) => {
   const f = useCurrentFrame();
-  const { width, height } = useVideoConfig();
+  const { width, height, durationInFrames } = useVideoConfig();
   const verticale = height > width;
-  const n = useEntrata(0, 22);
-  const t = useEntrata(10, 24);
-  const linea = useEntrata(6, 30);
+  const n = useEntrata(0, 34);
+  const t = useEntrata(10, 26);
+  const linea = useEntrata(16, 30);
+  const deriva = interpolate(f, [0, durationInFrames], [0, -40]);
+  const num = String(numero).padStart(2, "0");
   return (
     <AbsoluteFill>
-      <Fondo />
+      <Fondo intensita={0.9} />
+      {/* numero gigante a contorno, dietro al titolo */}
       <AbsoluteFill style={{ justifyContent: "center", alignItems: "center" }}>
-        <div style={{ fontFamily: TEMA.fontTesto, fontWeight: 600, letterSpacing: 12, fontSize: verticale ? 34 : 26, color: TEMA.accento, opacity: n, textTransform: "uppercase" }}>
-          Capitolo {numero}
-        </div>
-        <div style={{ display: "flex", alignItems: "center", gap: 36, marginTop: 24 }}>
-          <div style={{ width: 120 * linea, height: 1, background: TEMA.accento }} />
-          <div style={{ fontFamily: TEMA.fontTitolo, fontWeight: 700, fontStyle: "italic", fontSize: verticale ? 110 : 120, color: TEMA.testo, opacity: t, transform: `scale(${0.94 + 0.06 * t})`, letterSpacing: interpolate(f, [0, 90], [6, 0], { extrapolateRight: "clamp" }) }}>
-            {titolo}
-          </div>
-          <div style={{ width: 120 * linea, height: 1, background: TEMA.accento }} />
+        <div style={{ fontFamily: TEMA.fontTitolo, fontWeight: 900, fontSize: verticale ? 620 : 640, lineHeight: 1, color: "transparent", WebkitTextStroke: `2.5px rgba(212,162,76,${0.55 * n})`, background: `linear-gradient(180deg, rgba(212,162,76,${0.10 * n}), transparent 80%)`, WebkitBackgroundClip: "text", transform: `translateX(${deriva}px) translateY(-4%) scale(${1.08 - 0.08 * n})`, letterSpacing: -20 }}>
+          {num}
         </div>
       </AbsoluteFill>
+      <AbsoluteFill style={{ justifyContent: "center", alignItems: "center", padding: verticale ? 60 : 140 }}>
+        <div style={{ fontFamily: TEMA.fontTesto, fontWeight: 600, letterSpacing: interpolate(n, [0, 1], [22, 12]), fontSize: verticale ? 32 : 24, color: TEMA.accento, opacity: n, textTransform: "uppercase" }}>
+          Capitolo {numero}
+        </div>
+        <div style={{ overflow: "hidden", marginTop: 20, padding: "0 0.1em 0.15em" }}>
+          <div style={{ fontFamily: TEMA.fontTitolo, fontWeight: 700, fontStyle: "italic", fontSize: verticale ? 104 : titolo.length > 28 ? 96 : 118, lineHeight: 1.05, color: TEMA.testo, textAlign: "center", transform: `translateY(${(1 - t) * 100}%)`, textShadow: "0 10px 40px rgba(0,0,0,0.6)" }}>
+            {titolo}
+          </div>
+        </div>
+        <div style={{ width: 420 * linea, height: 1, marginTop: 30, background: `linear-gradient(90deg, transparent, ${TEMA.accento}, transparent)` }} />
+      </AbsoluteFill>
+      <Lampo />
     </AbsoluteFill>
   );
 };
 
+// Frase chiave: tipografia grande, parole che si accendono una alla volta (con o senza virgolette)
 export const Citazione: React.FC<{ testo: string; autore?: string; virgolette?: boolean }> = ({ testo, autore, virgolette: conVirgolette = true }) => {
   const f = useCurrentFrame();
-  const { width, height } = useVideoConfig();
+  const { width, height, durationInFrames } = useVideoConfig();
   const verticale = height > width;
-  const virgolette = useEntrata(0, 20);
-  const caratteri = Math.floor(interpolate(f, [12, 12 + testo.length * 1.1], [0, testo.length], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }));
-  const a = useEntrata(Math.ceil(12 + testo.length * 1.1), 18);
+  const parole = testo.split(/\s+/).filter(Boolean);
+  const v = useEntrata(0, 24);
+  const fineParole = 10 + parole.length * 4;
+  const a = useEntrata(fineParole, 20);
+  const z = interpolate(f, [0, durationInFrames], [1, 1.05]);
+  const grande = parole.length <= 6;
   return (
     <AbsoluteFill>
       <Fondo />
-      <AbsoluteFill style={{ justifyContent: "center", alignItems: "center", padding: verticale ? 80 : 240 }}>
-        <div style={{ fontFamily: TEMA.fontTitolo, fontSize: verticale ? 260 : 220, color: TEMA.accento, lineHeight: 0.6, opacity: conVirgolette ? virgolette : 0, transform: `translateY(${(1 - virgolette) * 20}px)` }}>“</div>
-        <div style={{ fontFamily: TEMA.fontTitolo, fontStyle: "italic", fontWeight: 700, fontSize: verticale ? 70 : 68, lineHeight: 1.3, color: TEMA.testo, textAlign: "center", marginTop: 30 }}>
-          <span>{testo.slice(0, caratteri)}</span>
-          <span style={{ opacity: 0 }}>{testo.slice(caratteri)}</span>
+      <AbsoluteFill style={{ justifyContent: "center", alignItems: "center", padding: verticale ? 80 : 220, transform: `scale(${z})` }}>
+        {conVirgolette && (
+          <div style={{ fontFamily: TEMA.fontTitolo, fontSize: verticale ? 300 : 280, lineHeight: 0.5, height: verticale ? 130 : 120, opacity: v, transform: `translateY(${(1 - v) * 30}px)`, ...oro(f) }}>“</div>
+        )}
+        <div style={{ fontFamily: TEMA.fontTitolo, fontStyle: conVirgolette ? "italic" : "normal", fontWeight: conVirgolette ? 700 : 900, fontSize: verticale ? 76 : grande ? 96 : 72, lineHeight: 1.22, color: TEMA.testo, textAlign: "center", textShadow: "0 8px 40px rgba(0,0,0,0.65)", letterSpacing: conVirgolette ? 0 : -1 }}>
+          {parole.map((w, i) => {
+            const e = interpolate(f, [8 + i * 4, 22 + i * 4], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp", easing: ease });
+            return <span key={i} style={{ display: "inline-block", marginRight: "0.26em", opacity: 0.12 + 0.88 * e, filter: `blur(${(1 - e) * 6}px)`, transform: `translateY(${(1 - e) * 14}px)` }}>{w}</span>;
+          })}
         </div>
+        {!conVirgolette && <div style={{ width: 200 * a, height: 2, marginTop: 36, background: TEMA.accento }} />}
         {autore && (
-          <div style={{ marginTop: 40, fontFamily: TEMA.fontTesto, fontSize: verticale ? 36 : 28, letterSpacing: 5, textTransform: "uppercase", color: TEMA.accento, opacity: a }}>
-            — {autore}
+          <div style={{ marginTop: conVirgolette ? 44 : 22, fontFamily: TEMA.fontTesto, fontWeight: 600, fontSize: verticale ? 34 : 26, letterSpacing: 6, textTransform: "uppercase", color: TEMA.accento, opacity: a }}>
+            {conVirgolette ? "— " : ""}{autore}
           </div>
         )}
       </AbsoluteFill>

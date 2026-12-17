@@ -8,6 +8,7 @@ type Base = {
   parole?: Parola[]; // timing parola per parola (da ElevenLabs), opzionale
   audio?: string; // file voce della scena, es. "voce/s01.mp3"
   durataAudio?: number; // secondi di parlato (per abbassare la musica sotto la voce)
+  sfondo?: string; // immagine di contesto (sfocata) dietro le grafiche: la foto più vicina nel racconto
 };
 
 export type Scena = Base &
@@ -25,6 +26,8 @@ export type Scena = Base &
         layout?: "pieno" | "ritratto"; // ritratto: foto verticale incorniciata su sfondo sfocato
         video?: string; // filmato (b-roll) al posto della foto ferma
         dettaglio?: boolean; // particolare ingrandito di una foto già usata
+        primoPiano?: string; // soggetto scontornato (profondità 2.5D)
+        piano?: string; // sfondo ricostruito dietro al soggetto
       }
     | { tipo: "timeline"; titolo?: string; eventi: { anno: string; testo: string }[] }
     | {

@@ -40,6 +40,17 @@ jobs:
         if: steps.lavoro.outputs.n != '0'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-noto-color-emoji > /dev/null
 
+      - name: Modello per lo scontorno (in memoria tra un giro e l'altro)
+        if: steps.lavoro.outputs.n != '0'
+        uses: actions/cache@v4
+        with:
+          path: ~/.u2net
+          key: u2net-isnet-general-use
+
+      - name: Profondità 2.5D
+        if: steps.lavoro.outputs.n != '0'
+        run: python3 -m venv ~/venv-fb && ~/venv-fb/bin/pip install -q "rembg[cpu]" opencv-python-headless
+
       - name: Installa il motore
         if: steps.lavoro.outputs.n != '0'
         working-directory: motore

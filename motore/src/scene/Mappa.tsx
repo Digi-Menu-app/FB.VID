@@ -20,12 +20,19 @@ export const Mappa: React.FC<{ zona: "italia" | "europa" | "mondo"; punti: Punto
   const f = useCurrentFrame();
   const { width, height, durationInFrames } = useVideoConfig();
 
-  const { pathPaesi, evidenziati, proj } = useMemo(() => {
+  const { pathPaesi, evidenziati, proj, lati } = useMemo(() => {
     let proj;
     if (zona === "mondo") {
       proj = geoNaturalEarth1().fitExtent([[60, 60], [width - 60, height - 60]], { type: "Sphere" });
     } else {
-      const [[x0, y0], [x1, y1]] = ZONE[zona];
+      let [[x0, y0], [x1, y1]] = ZONE[zona];
+      // inquadra i punti (con margine), così non si ammucchiano; mai più stretto di ~6 gradi
+      if (punti.length >= 2) {
+        const lons = punti.map((p) => p.lon), lats = punti.map((p) => p.lat);
+        let a0 = Math.min(...lons), a1 = Math.max(...lons), b0 = Math.min(...lats), b1 = Math.max(...lats);
+        const cxp = (a0 + a1) / 2, cyp = (b0 + b1) / 2, sx = Math.max(6, (a1 - a0) * 1.6), sy = Math.max(4, (b1 - b0) * 1.6);
+        [[x0, y0], [x1, y1]] = [[cxp - sx / 2, cyp - sy / 2], [cxp + sx / 2, cyp + sy / 2]];
+      }
       const box = { type: "Feature", geometry: { type: "MultiPoint", coordinates: [[x0, y0], [x1, y1]] } };
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       proj = geoMercator().fitExtent([[80, 80], [width - 80, height - 80]], box as any);
@@ -33,12 +40,24 @@ export const Mappa: React.FC<{ zona: "italia" | "europa" | "mondo"; punti: Punto
     const gp = geoPath(proj);
     const pathPaesi = paesi.map((p) => gp(p) ?? "");
     const evidenziati = paesi.map((p) => punti.some((pt) => geoContains(p, [pt.lon, pt.lat])));
-    return { pathPaesi, evidenziati, proj };
+    // etichette senza sovrapposizioni: per ogni punto si prova destra, sinistra, sopra, sotto
+    const scatole: [number, number, number, number][] = [];
+    const lati = punti.map((pt) => {
+      const [x, y] = proj([pt.lon, pt.lat]) as [number, number];
+      const w = pt.nome.length * 27 + 30, h = pt.anno ? 90 : 58;
+      const prove: [string, number, number][] = [["dx", x + 24, y - 44], ["sx", x - 24 - w, y - 44], ["su", x - w / 2, y - 30 - h], ["giu", x - w / 2, y + 30]];
+      for (const [lato, bx, by] of prove) {
+        const ok = scatole.every(([qx, qy, qw, qh]) => bx + w < qx || qx + qw < bx || by + h < qy || qy + qh < by) && bx > 40 && bx + w < width - 40;
+        if (ok) { scatole.push([bx, by, w, h]); return lato; }
+      }
+      scatole.push([x + 24, y - 44, w, h]); return "dx";
+    });
+    return { pathPaesi, evidenziati, proj, lati };
   }, [zona, width, height, punti]);
 
   // camera: zoom lento verso il primo punto
   const [cx, cy] = proj([punti[0].lon, punti[0].lat]) as [number, number];
-  const z = interpolate(f, [0, durationInFrames], [1, 1.12], { easing: ease });
+  const z = interpolate(f, [0, durationInFrames], [0.96, 1.08], { easing: ease });
   const terra = useEntrata(0, 20);
 
   // percorso animato tra i punti (arco geodetico campionato)
@@ -87,9 +106,9 @@ export const Mappa: React.FC<{ zona: "italia" | "europa" | "mondo"; punti: Punto
                 {f > arrivo && <circle r={10 + pulse * 40} fill="none" stroke={TEMA.accento} strokeWidth={2} opacity={1 - pulse} />}
                 <circle r={10 * a} fill={TEMA.accento} filter="url(#bagliore)" />
                 <circle r={4} fill="#fff" />
-                <g transform={`translate(24, -8)`}>
-                  <text fontFamily={TEMA.fontTitolo} fontWeight={900} fontSize={46} fill={TEMA.testo} style={{ paintOrder: "stroke" }} stroke="rgba(0,0,0,0.6)" strokeWidth={6}>{pt.nome}</text>
-                  {pt.anno && <text y={42} fontFamily={TEMA.fontTesto} fontWeight={600} fontSize={28} letterSpacing={4} fill={TEMA.accento} style={{ paintOrder: "stroke" }} stroke="rgba(0,0,0,0.6)" strokeWidth={5}>{pt.anno}</text>}
+                <g transform={lati[i] === "sx" ? "translate(-24, -8)" : lati[i] === "su" ? "translate(0, -70)" : lati[i] === "giu" ? "translate(0, 66)" : "translate(24, -8)"}>
+                  <text textAnchor={lati[i] === "sx" ? "end" : lati[i] === "dx" ? "start" : "middle"} fontFamily={TEMA.fontTitolo} fontWeight={900} fontSize={46} fill={TEMA.testo} style={{ paintOrder: "stroke" }} stroke="rgba(0,0,0,0.6)" strokeWidth={6}>{pt.nome}</text>
+                  {pt.anno && <text textAnchor={lati[i] === "sx" ? "end" : lati[i] === "dx" ? "start" : "middle"} y={42} fontFamily={TEMA.fontTesto} fontWeight={600} fontSize={28} letterSpacing={4} fill={TEMA.accento} style={{ paintOrder: "stroke" }} stroke="rgba(0,0,0,0.6)" strokeWidth={5}>{pt.anno}</text>}
                 </g>
               </g>
             );

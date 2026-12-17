@@ -308,6 +308,31 @@ async function agenteArchivista(v, scene) {
   await log('archivista', `${tot} immagini candidate per ${foto.length} scene, passo al Photo Editor`, 'ok');
 }
 
+// ---------- PROFONDITÀ 2.5D: il soggetto si stacca dallo sfondo (scontorno + sfondo ricostruito) ----------
+async function profondita(scene) {
+  const lista = [];
+  const viste = new Map();
+  scene.forEach((s) => {
+    if (s.tipo !== 'foto' || !s.src || s.video || s.dettaglio || s.layout === 'ritratto') return;
+    if (!viste.has(s.src)) { const base = path.join(PUB, s.src.replace(/\.jpg$/, '')); viste.set(s.src, base); lista.push([path.join(PUB, s.src), base]); }
+  });
+  if (!lista.length) return;
+  try {
+    const file = path.join(OUT, 'scontorni.json');
+    writeFileSync(file, JSON.stringify(lista));
+    const ris = JSON.parse(execFileSync(process.env.PYTHON_FB || path.join(process.env.HOME || '', 'venv-fb/bin/python'), [path.join(QUI, 'scontorna.py'), '--lotto', file], { maxBuffer: 1 << 24 }).toString().trim().split('\n').pop());
+    let n = 0;
+    scene.forEach((s) => {
+      const base = viste.get(s.src);
+      if (!base || !(ris[base] > 0) || s.tipo !== 'foto' || s.video || s.dettaglio || s.layout === 'ritratto') return;
+      s.primoPiano = path.relative(PUB, base + '_fg.png');
+      s.piano = path.relative(PUB, base + '_bg.jpg');
+      n++;
+    });
+    await log('photo_editor', `Profondità 2.5D: soggetto staccato dallo sfondo in ${n} scene`, 'ok');
+  } catch (e) { await log('photo_editor', `Profondità non disponibile (${String(e.message).slice(0, 80)}): foto normali`, 'avviso'); }
+}
+
 // ---------- REGIA VISIVA: per le scene senza foto sceglie grafica o dettaglio, mai la stessa foto di fila ----------
 async function regiaVisiva(v, scene) {
   const orfane = scene.map((s, i) => [s, i]).filter(([s]) => s.tipo === 'foto' && !s.src);
@@ -446,6 +471,7 @@ Poi verifica il testo a schermo: "didascalia_ok" è true solo se la didascalia d
   });
   await regiaVisiva(v, scene);
   scene.forEach((s) => { delete s._cand; delete s._riuso; delete s._url; });
+  await profondita(scene);
   if (scartate.length) await log('photo_editor', `Scartate per qualità o pertinenza: ${scartate.length} scene (riuso immagini vicine)`, 'avviso');
   await finisci('photo_editor', { tipo: 'immagini', totale: foto.length, immagini: scelte });
   await log('photo_editor', `${crediti.length} immagini approvate su ${foto.length} scene`, 'ok');
@@ -477,6 +503,14 @@ function scegliMusiche(scene, fps) {
 
 async function agenteMontatore(v, scene, crediti) {
   await inizia('montatore');
+  // ogni grafica ha dietro la foto più vicina del racconto (sfocata): tutto resta nello stesso mondo visivo
+  scene.forEach((s, i) => {
+    if (s.tipo === 'foto') return;
+    for (let d = 1; d < scene.length; d++) {
+      const x = [scene[i - d], scene[i + d]].find((y) => y && y.tipo === 'foto' && y.src);
+      if (x) { s.sfondo = x.piano || x.src; break; }
+    }
+  });
   const video = { titolo: v.titolo, scene, musiche: scegliMusiche(scene, 30) };
   await log('montatore', `Musica: ${video.musiche.map((m) => m.src.split('/')[1]).join(' → ') || 'nessuna'}`);
   writeFileSync(path.join(PUB, 'video.json'), JSON.stringify(video, null, 1));

@@ -5,6 +5,7 @@ import { fade } from "@remotion/transitions/fade";
 import { TEMA } from "./tema";
 import type { Scena, Video } from "./tipi";
 import { Pellicola, Sottotitoli } from "./scene/comuni";
+import { SfondoCtx } from "./scene/look";
 import { Foto } from "./scene/Foto";
 import { Capitolo, Citazione, Intro } from "./scene/Titoli";
 import { Timeline } from "./scene/Timeline";
@@ -17,10 +18,10 @@ const Contenuto: React.FC<{ s: Scena }> = ({ s }) => {
   switch (s.tipo) {
     case "intro": return <Intro titolo={s.titolo} sottotitolo={s.sottotitolo} />;
     case "capitolo": return <Capitolo numero={s.numero} titolo={s.titolo} />;
-    case "foto": return <Foto src={s.src} movimento={s.movimento} didascalia={s.didascalia} nome={s.nome} ruolo={s.ruolo} fuoco={s.fuoco} layout={s.layout} video={s.video} dettaglio={s.dettaglio} />;
+    case "foto": return <Foto src={s.src} movimento={s.movimento} didascalia={s.didascalia} nome={s.nome} ruolo={s.ruolo} fuoco={s.fuoco} layout={s.layout} video={s.video} dettaglio={s.dettaglio} primoPiano={s.primoPiano} piano={s.piano} />;
     case "timeline": return <Timeline titolo={s.titolo} eventi={s.eventi} />;
     case "mappa": return <Mappa zona={s.zona} punti={s.punti} percorso={s.percorso} />;
-    case "giornale": return <Giornale testata={s.testata} data={s.data} titolo={s.titolo} sottotitolo={s.sottotitolo} ricostruzione={s.ricostruzione} />;
+    case "giornale": return <Giornale testata={s.testata} data={s.data} titolo={s.titolo} sottotitolo={s.sottotitolo} ricostruzione={s.ricostruzione} corpo={s.voce} />;
     case "numero": return <Numero valore={s.valore} prefisso={s.prefisso} suffisso={s.suffisso} etichetta={s.etichetta} separatore={s.separatore} />;
     case "citazione": return <Citazione testo={s.testo} autore={s.autore} virgolette={s.virgolette} />;
   }
@@ -60,7 +61,7 @@ export const Documentario: React.FC<{ video: Video }> = ({ video }) => {
         {video.scene.map((s, i) => (
           <React.Fragment key={i}>
             <TransitionSeries.Sequence durationInFrames={Math.round(s.durata * fps)}>
-              <Contenuto s={s} />
+              <SfondoCtx.Provider value={s.sfondo}><Contenuto s={s} /></SfondoCtx.Provider>
               <Sottotitoli voce={s.voce} parole={s.parole} durata={s.durata} />
               {s.audio && <Audio src={staticFile(s.audio)} />}
             </TransitionSeries.Sequence>
