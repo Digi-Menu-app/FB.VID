@@ -1,6 +1,6 @@
 // FB.VID: app installabile. Prima la rete (così è sempre aggiornata), la copia salvata solo se sei offline.
-const CACHE = 'fbvid-v9';
-const BASE = ['./', 'index.html', 'app.css?v=9', 'app.js?v=9', 'sala.js?v=9', 'banco.js?v=9', 'manifest.webmanifest', 'icone/icona-192.png', 'icone/icona-512.png'];
+const CACHE = 'fbvid-v10';
+const BASE = ['./', 'index.html', 'app.css?v=10', 'app.js?v=10', 'sala.js?v=10', 'banco.js?v=10', 'manifest.webmanifest', 'icone/icona-192.png', 'icone/icona-512.png'];
 self.addEventListener('install', (e) => { self.skipWaiting(); e.waitUntil(caches.open(CACHE).then((c) => c.addAll(BASE)).catch(() => {})); });
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((x) => x !== CACHE).map((x) => caches.delete(x)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', (e) => {

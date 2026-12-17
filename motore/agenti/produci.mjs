@@ -7,13 +7,13 @@
 
 import { createClient } from '@supabase/supabase-js';
 import { bundle } from '@remotion/bundler';
-import { renderMedia, renderStill, selectComposition } from '@remotion/renderer';
+import { renderMedia, renderStill, selectComposition, openBrowser } from '@remotion/renderer';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, statSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chiedi, estraiJSON, MODELLI, costoStimato } from './claude.mjs';
+import { chiedi, estraiJSON, MODELLI, costoStimato, limite } from './claude.mjs';
 import { agenteRicercatore, agenteSceneggiatore, agenteRegista } from './scrittura.mjs';
 
 const QUI = path.dirname(fileURLToPath(import.meta.url));
@@ -255,7 +255,7 @@ async function evocazioni(v, foto) {
     const blocco = foto.slice(k, k + 60);
     try {
       const testo = await chiedi({ model: MODELLI.lavora, max_tokens: 12000, content: `Documentario su “${v.titolo}”. Per ogni scena scrivi 2 ricerche IN INGLESE per trovare su archivi stock (Pixabay) un FILMATO o una FOTO di atmosfera che illustri in modo coerente ciò che dice il narratore, anche se non mostra la persona vera. Esempio: «Pietro sperimenta nuove ricette» → "chocolatier hands mixing chocolate", "vintage pastry kitchen". Pensa all'epoca (anni '40 = vintage, bianco e nero, artigianale) e al senso della frase. Niente nomi propri di persone. 2-4 parole per ricerca.
-${blocco.map(([s, i]) => `${i}: «${(s.voce || '').slice(0, 200)}» (soggetto: ${s.soggetto || s.cerca?.[0] || ''})`).join('\n')}
+${blocco.map(([s, i]) => `${i}: «${(s.voce || '').slice(0, 200)}» (soggetto: ${s.soggetto || s.cerca?.[0] || ''})${s.nota ? ` — indicazione di Sule: ${s.nota}` : ''}`).join('\n')}
 Rispondi SOLO con \`\`\`json {"scena": ["query 1", "query 2"], ...} usando il numero di scena come chiave.` });
       const j = estraiJSON(testo);
       for (const [n, q] of Object.entries(j || {})) if (Array.isArray(q)) mappa.set(+n, q.filter((x) => typeof x === 'string').slice(0, 2));
@@ -308,12 +308,73 @@ async function agenteArchivista(v, scene) {
   await log('archivista', `${tot} immagini candidate per ${foto.length} scene, passo al Photo Editor`, 'ok');
 }
 
+// ogni grafica ha dietro la foto più vicina del racconto (sfocata): tutto resta nello stesso mondo visivo
+function sfondiContesto(scene) {
+  scene.forEach((s, i) => {
+    if (s.tipo === 'foto') { delete s.sfondo; return; }
+    for (let d = 1; d < scene.length; d++) {
+      const x = [scene[i - d], scene[i + d]].find((y) => y && y.tipo === 'foto' && y.src);
+      if (x) { s.sfondo = x.piano || x.src; break; }
+    }
+  });
+}
+
+// ---------- MATERIALI: foto, filmati e voce scelti restano salvati (release GitHub), così si corregge un pezzo senza rifare tutto ----------
+const TAG_MAT = () => `materiali-${VID.slice(0, 8)}`;
+async function salvaMateriali(v, scene) {
+  await sb.from('fv_video').update({ piano: scene }).eq('id', VID);
+  if (!process.env.GH_TOKEN || !process.env.GITHUB_REPOSITORY) return;
+  for (const d of ['img', 'voce']) mkdirSync(path.join(PUB, d), { recursive: true });
+  const tar = path.join(OUT, 'materiali.tar.gz');
+  mkdirSync(OUT, { recursive: true });
+  execFileSync('tar', ['-czf', tar, '-C', PUB, 'img', 'voce']);
+  let esiste = true;
+  try { execFileSync('gh', ['release', 'view', TAG_MAT()], { stdio: 'ignore' }); } catch { esiste = false; }
+  if (esiste) execFileSync('gh', ['release', 'upload', TAG_MAT(), tar, '--clobber'], { stdio: 'inherit' });
+  else execFileSync('gh', ['release', 'create', TAG_MAT(), tar, '--title', `Materiali · ${v.titolo}`, '--notes', 'Foto, filmati e voce scelti dagli agenti: servono per correggere singole scene senza rifare tutto.', '--prerelease'], { stdio: 'inherit' });
+}
+async function caricaMateriali() {
+  for (const d of ['voce', 'img']) if (existsSync(path.join(PUB, d))) rmSync(path.join(PUB, d), { recursive: true });
+  mkdirSync(OUT, { recursive: true });
+  execFileSync('gh', ['release', 'download', TAG_MAT(), '-p', 'materiali.tar.gz', '-D', OUT, '--clobber'], { stdio: 'inherit' });
+  execFileSync('tar', ['-xzf', path.join(OUT, 'materiali.tar.gz'), '-C', PUB]);
+}
+
+// ---------- STORYBOARD: un fotogramma per scena prima del montaggio lungo (costa pochi secondi, evita rimonte inutili) ----------
+async function agenteStoryboard(v, scene, soloIndici = null) {
+  await inizia('controllo');
+  sfondiContesto(scene);
+  const video = { titolo: v.titolo, scene, musiche: [] };
+  const serveUrl = await bundle({ entryPoint: path.join(MOTORE, 'src/index.ts') });
+  const comp = await selectComposition({ serveUrl, id: 'Documentario', inputProps: { video } });
+  const browser = await openBrowser('chrome');
+  const fps = comp.fps;
+  let t = 0;
+  const inizi = scene.map((s) => { const a = t; t += Math.round(s.durata * fps) - 12; return a; });
+  const da = (soloIndici ? [...soloIndici] : scene.map((_, i) => i)).sort((a, b) => a - b);
+  await log('controllo', `Storyboard: preparo ${da.length} fotogrammi`);
+  mkdirSync(path.join(OUT, 'sb'), { recursive: true });
+  const lista = [];
+  for (const [k, i] of da.entries()) {
+    const s = scene[i];
+    const frame = Math.min(comp.durationInFrames - 1, inizi[i] + Math.round(Math.round(s.durata * fps) * 0.62));
+    const file = path.join(OUT, 'sb', `s${i}.jpg`);
+    await renderStill({ composition: comp, serveUrl, inputProps: { video }, frame, output: file, imageFormat: 'jpeg', jpegQuality: 72, scale: 0.25, puppeteerInstance: browser });
+    s.anteprima = await carica(`storyboard/s${String(i + 1).padStart(3, '0')}-${Date.now().toString(36)}.jpg`, file, 'image/jpeg');
+    if (lista.length < 40) lista.push({ n: i + 1, tipo: s.tipo, descrizione: (s.voce || '').slice(0, 80), anteprima: s.anteprima });
+    if (k % 10 === 9 || k === da.length - 1) await agente('controllo', { progresso: Math.round(((k + 1) / da.length) * 100), output: { tipo: 'scene', totale: scene.length, scene: lista, live: true } });
+  }
+  await browser.close({ silent: true });
+  scene.forEach((s) => delete s.sfondo);
+  await finisci('controllo', { tipo: 'scene', totale: scene.length, scene: lista });
+}
+
 // ---------- PROFONDITÀ 2.5D: il soggetto si stacca dallo sfondo (scontorno + sfondo ricostruito) ----------
 async function profondita(scene) {
   const lista = [];
   const viste = new Map();
   scene.forEach((s) => {
-    if (s.tipo !== 'foto' || !s.src || s.video || s.dettaglio || s.layout === 'ritratto') return;
+    if (s.tipo !== 'foto' || !s.src || s.video || s.dettaglio || s.layout === 'ritratto' || s.primoPiano || s._fissa) return;
     if (!viste.has(s.src)) { const base = path.join(PUB, s.src.replace(/\.jpg$/, '')); viste.set(s.src, base); lista.push([path.join(PUB, s.src), base]); }
   });
   if (!lista.length) return;
@@ -409,7 +470,7 @@ async function agentePhotoEditor(v, scene) {
     if (cand.length) {
       const content = [{ type: 'text', text: `Scena ${i + 1} di un documentario su “${v.titolo}”.
 Il narratore dice: «${s.voce || ''}»
-Cosa deve mostrare l'immagine: ${s.soggetto || s.cerca}${s.persona ? `\nPersona: ${s.persona} (deve essere proprio lei/lui)` : ''}${s.didascalia ? `\nDidascalia a schermo: ${s.didascalia}` : ''}
+Cosa deve mostrare l'immagine: ${s.soggetto || s.cerca}${s.nota ? `\nINDICAZIONE DI SULE (priorità assoluta): ${s.nota}` : ''}${s.persona ? `\nPersona: ${s.persona} (deve essere proprio lei/lui)` : ''}${s.didascalia ? `\nDidascalia a schermo: ${s.didascalia}` : ''}
 Ecco ${cand.length} candidati (alcuni sono FILMATI: vedi il fotogramma). Lavora come il photo editor di un documentario professionale:
 1) Prima cerca un DOCUMENTO: un'immagine che mostra davvero il soggetto (persona, luogo, prodotto giusti). Una cosa simile ma diversa non è un documento (un vigneto NON è un noccioleto, una via qualsiasi NON è una persona).
 2) Se non c'è, va bene un'immagine ILLUSTRATIVA: un filmato o una foto di atmosfera che rende in modo coerente il senso della frase (es. «Pietro sperimenta» → mani che lavorano il cioccolato in un laboratorio). Deve essere coerente con epoca e contesto: niente oggetti moderni in una scena degli anni '40, niente marchi di altre aziende, niente cose che contraddicono il racconto.
@@ -448,7 +509,7 @@ Poi verifica il testo a schermo: "didascalia_ok" è true solo se la didascalia d
       ffmpeg('-i', scelta.grezzo, '-vf', "scale='min(2400,iw)':-2", '-q:v', '3', path.join(PUB, nome));
       const [w, h] = execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', path.join(PUB, nome)]).toString().trim().split(',').map(Number);
       s.src = nome;
-      s._url = scelta.videoUrl || scelta.url;
+      s._url = s.fonteUrl = scelta.videoUrl || scelta.url;
       s.layout = s.video ? 'pieno' : h > w * 0.95 ? 'ritratto' : 'pieno';
       if (scelta.fuoco && typeof scelta.fuoco.x === 'number') s.fuoco = { x: Math.min(1, Math.max(0, scelta.fuoco.x)), y: Math.min(1, Math.max(0, scelta.fuoco.y)) };
       if (scelte.length < 40) scelte.push({ url: await carica(`scelte/s${String(i + 1).padStart(3, '0')}.jpg`, scelta.mini, 'image/jpeg'), fonte: `Scena ${i + 1} · ${scelta.motivo || scelta.fonte}`.slice(0, 90) });
@@ -465,9 +526,10 @@ Poi verifica il testo a schermo: "didascalia_ok" è true solo se la didascalia d
   scene.forEach((s) => {
     if (s.tipo !== 'foto') { precedente = null; return; }
     if (!s.src) { precedente = null; return; }
-    const n = (usate.get(s._url) || 0) + 1;
-    if (s._url === precedente || n > 2) { delete s.src; delete s.video; delete s.layout; delete s.fuoco; }
-    else { usate.set(s._url, n); precedente = s._url; }
+    const u = s._url || s.fonteUrl;
+    const n = (usate.get(u) || 0) + 1;
+    if ((u === precedente || n > 2) && !s._fissa) { delete s.src; delete s.video; delete s.layout; delete s.fuoco; }
+    else { usate.set(u, n); precedente = u; }
   });
   await regiaVisiva(v, scene);
   scene.forEach((s) => { delete s._cand; delete s._riuso; delete s._url; });
@@ -503,14 +565,7 @@ function scegliMusiche(scene, fps) {
 
 async function agenteMontatore(v, scene, crediti) {
   await inizia('montatore');
-  // ogni grafica ha dietro la foto più vicina del racconto (sfocata): tutto resta nello stesso mondo visivo
-  scene.forEach((s, i) => {
-    if (s.tipo === 'foto') return;
-    for (let d = 1; d < scene.length; d++) {
-      const x = [scene[i - d], scene[i + d]].find((y) => y && y.tipo === 'foto' && y.src);
-      if (x) { s.sfondo = x.piano || x.src; break; }
-    }
-  });
+  sfondiContesto(scene);
   const video = { titolo: v.titolo, scene, musiche: scegliMusiche(scene, 30) };
   await log('montatore', `Musica: ${video.musiche.map((m) => m.src.split('/')[1]).join(' → ') || 'nessuna'}`);
   writeFileSync(path.join(PUB, 'video.json'), JSON.stringify(video, null, 1));
@@ -570,36 +625,100 @@ async function agenteMontatore(v, scene, crediti) {
   await finisci('montatore', { tipo: 'montaggio', video: urlPrev, poster, durata, fotogrammi, download });
   await log('montatore', `Video pronto: ${durata}`, 'ok');
 
-  const testoCrediti = crediti.map((c) => `Scena ${c.scena}: ${c.fonte}${c.autore ? ' — ' + c.autore : ''}${c.licenza ? ' (' + c.licenza + ')' : ''}${c.pagina ? ' ' + c.pagina : ''}`).join('\n');
+  const { data: cur } = await sb.from('fv_video').select('metadati').eq('id', VID).single();
+  const testoCrediti = crediti.length ? testoDeiCrediti(crediti) : cur?.metadati?.crediti_immagini || '';
   await sb.from('fv_video').update({
     output: { ...(download ? { 'Video completo HD (per YouTube)': download } : {}), ...(urlPrev ? { 'Anteprima per telefono': urlPrev } : {}) },
-    metadati: { ...(v.metadati || {}), crediti_immagini: testoCrediti },
+    metadati: { ...(cur?.metadati || v.metadati || {}), crediti_immagini: testoCrediti },
   }).eq('id', VID);
 }
 
 // ---------- regia del lavoro (il Cervello di oggi: segue le fasi) ----------
+// ricerca → copione → [Sule approva] → regia, voce, immagini → STORYBOARD → [Sule approva o segna scene da correggere] → montaggio → [Sule approva]
+const FASI_LAVORO = ['ricerca', 'copione', 'scene', 'voce', 'immagini_da_capo', 'correzione', 'montaggio'];
+
+const testoDeiCrediti = (crediti) => crediti.map((c) => `Scena ${c.scena}: ${c.fonte}${c.autore ? ' — ' + c.autore : ''}${c.licenza ? ' (' + c.licenza + ')' : ''}${c.pagina ? ' ' + c.pagina : ''}`).join('\n');
+
+async function immagini(v, scene) {
+  await fase('immagini');
+  await agenteArchivista(v, scene);
+  const crediti = await agentePhotoEditor(v, scene);
+  // i crediti delle foto (licenze) restano salvati: servono nella descrizione YouTube
+  const { data: cur } = await sb.from('fv_video').select('metadati').eq('id', VID).single();
+  const vecchi = (cur?.metadati?.crediti_immagini || '').split('\n').filter(Boolean);
+  const nuovi = testoDeiCrediti(crediti).split('\n').filter(Boolean);
+  const scenaDi = (r) => r.split(':')[0];
+  const tutti = [...vecchi.filter((r) => !nuovi.some((n) => scenaDi(n) === scenaDi(r))), ...nuovi];
+  await sb.from('fv_video').update({ metadati: { ...(cur?.metadati || {}), crediti_immagini: tutti.join('\n') } }).eq('id', VID);
+  return crediti;
+}
+
 async function main() {
-  const { data: lista } = await sb.from('fv_video').select('*').in('fase', ['ricerca', 'copione', 'scene', 'voce', 'montaggio']).order('aggiornato_il').limit(1);
+  const { data: lista } = await sb.from('fv_video').select('*').in('fase', FASI_LAVORO).order('aggiornato_il').limit(1);
   let v = lista?.[0];
   if (!v) { console.log('Nessuna produzione da lavorare.'); return; }
   VID = v.id;
   const { data: man } = await sb.from('fv_impostazioni').select('valore').eq('chiave', 'manuale').maybeSingle();
+  const { data: bud } = await sb.from('fv_impostazioni').select('valore').eq('chiave', 'budget').maybeSingle();
+  limite.usd = Number(v.metadati?.budget_extra || 0) + Number(bud?.valore?.usd_per_video || 4);
   if (v.canale_id) CANALE = (await sb.from('fv_canali').select('*').eq('id', v.canale_id).maybeSingle()).data;
   const h = { log, agente, inizia, finisci, canale: CANALE, manuale: [...(man?.valore?.regole || []), ...(CANALE?.manuale || [])], salvaVideo: (campi) => sb.from('fv_video').update(campi).eq('id', VID) };
-  console.log(`Produzione: ${v.titolo} (${VID}), fase ${v.fase}`);
+  console.log(`Produzione: ${v.titolo} (${VID}), fase ${v.fase}, budget ${limite.usd} $`);
+  let ripresa = v.fase;
   try {
+    // 1) ricerca e copione → si ferma per l'approvazione di Sule
     if (v.fase === 'ricerca' || v.fase === 'copione') {
       const dossier = v.fase === 'copione' && v.ricerca ? v.ricerca : await agenteRicercatore(h, v);
+      ripresa = 'copione';
       await fase('copione');
       await agenteSceneggiatore(h, { ...v, ricerca: dossier }, dossier);
       await fase('approvazione_copione');
-      await log('sceneggiatore', 'Copione pronto: tocca a te leggerlo, aggiungere la tua frase e approvarlo', 'avviso');
-      await log('sceneggiatore', `Spesa API stimata per questa fase: ${costoStimato()} $`);
+      await log('sceneggiatore', 'Copione pronto: tocca a te leggerlo e approvarlo', 'avviso');
+      await log('sceneggiatore', `Spesa API di questo passaggio: ${costoStimato()} $`);
       return;
     }
-    if (v.fase === 'montaggio') await log('montatore', 'Rimonta: riuso copione e regia, rifaccio immagini e montaggio');
+
+    // 2) montaggio di un piano già approvato: nessun agente, nessun costo API
+    if (v.fase === 'montaggio' && v.piano?.length) {
+      await caricaMateriali();
+      const scene = structuredClone(v.piano);
+      await agenteMontatore(v, scene, []);
+      await fase('approvazione_finale');
+      await log('montatore', 'Video pronto: tocca a te guardarlo e approvarlo', 'avviso');
+      return;
+    }
+
+    // 3) correzione: si rifanno SOLO le scene segnate da Sule
+    if (v.fase === 'correzione' && v.piano?.length) {
+      await caricaMateriali();
+      const scene = structuredClone(v.piano);
+      const orig = structuredClone(v.scene?.scene || v.scene || []);
+      const daRifare = [], soloAnteprima = [];
+      scene.forEach((s, i) => {
+        const r = s.rifare; delete s.rifare;
+        if (r?.immagine && orig[i]) {
+          const tieni = { durata: s.durata, audio: s.audio, parole: s.parole, durataAudio: s.durataAudio, voce: s.voce };
+          scene[i] = { ...orig[i], ...tieni, tipo: 'foto', nota: r.nota || '' };
+          delete scene[i].src;
+          daRifare.push(i);
+        } else if (r) soloAnteprima.push(i);
+        if (!r?.immagine) s._fissa = true;
+      });
+      await log('cervello', `Correzione: ${daRifare.length} scene da rifare, ${soloAnteprima.length} da aggiornare. Il resto resta com'è`);
+      if (daRifare.length) await immagini(v, scene);
+      scene.forEach((s) => { delete s._fissa; delete s.nota; });
+      await salvaMateriali(v, scene);
+      await agenteStoryboard(v, scene, [...daRifare, ...soloAnteprima]);
+      await sb.from('fv_video').update({ piano: scene }).eq('id', VID);
+      await fase('approvazione_storyboard');
+      await log('controllo', `Scene corrette: guarda lo storyboard e approva il montaggio. Spesa API: ${costoStimato()} $`, 'avviso');
+      return;
+    }
+
+    // 4) produzione: regia (se serve), voce, immagini, storyboard → si ferma per l'approvazione di Sule
     if (v.fase === 'scene') {
       await agenteRegista(h, v);
+      ripresa = 'voce';
       await fase('voce');
       v = (await sb.from('fv_video').select('*').eq('id', VID).single()).data;
     }
@@ -607,20 +726,20 @@ async function main() {
     if (!Array.isArray(scene) || !scene.length) { await fase('errore', { errore: 'Mancano le scene del Regista' }); return; }
     for (const d of ['voce', 'img']) if (existsSync(path.join(PUB, d))) rmSync(path.join(PUB, d), { recursive: true });
     await agenteVoce(v, scene);
-    await fase('immagini');
-    await agenteArchivista(v, scene);
-    const crediti = await agentePhotoEditor(v, scene);
-    await fase('montaggio');
-    await agenteMontatore(v, scene, crediti);
-    await fase('approvazione_finale');
-    await log('montatore', `Produzione pronta: tocca a te approvare il video. Spesa API stimata: ${costoStimato()} $`, 'avviso');
+    await immagini(v, scene);
+    await salvaMateriali(v, scene);
+    await agenteStoryboard(v, scene);
+    await sb.from('fv_video').update({ piano: scene, metadati: { ...(v.metadati || {}), spesa_ultimo_giro: costoStimato() } }).eq('id', VID);
+    await fase('approvazione_storyboard');
+    await log('controllo', `Storyboard pronto: guarda le scene, segna quelle da correggere oppure approva il montaggio. Spesa API: ${costoStimato()} $`, 'avviso');
   } catch (e) {
     console.error(e);
     const { data: att } = await sb.from('fv_agente_lavoro').select('agente').eq('video_id', VID).eq('stato', 'al_lavoro').limit(1);
     const chi = att?.[0]?.agente || 'regista';
     await agente(chi, { stato: 'errore', errore: String(e.message || e).slice(0, 400) });
-    await log(chi, `Errore: ${String(e.message || e).slice(0, 300)}`, 'errore');
-    await fase('errore', { errore: `${chi}: ${String(e.message || e).slice(0, 300)}` });
+    await log(chi, `${e.budget ? '' : 'Errore: '}${String(e.message || e).slice(0, 300)}`, 'errore');
+    const { data: cur } = await sb.from('fv_video').select('metadati').eq('id', VID).single();
+    await fase('errore', { errore: `${chi}: ${String(e.message || e).slice(0, 300)}`, metadati: { ...(cur?.metadati || {}), ripresa, budget: !!e.budget } });
     process.exitCode = 1;
   }
 }

@@ -1,5 +1,5 @@
-import { Sala } from './sala.js?v=9';
-import { vistaOutput, DEMO } from './banco.js?v=9';
+import { Sala } from './sala.js?v=10';
+import { vistaOutput, DEMO } from './banco.js?v=10';
 
 // Chiave pubblicabile: fatta per stare nel browser. I dati sono protetti dalle regole RLS del database.
 const URL_SB = 'https://pwtevmagvvasteqtdpce.supabase.co';
@@ -53,18 +53,19 @@ if ('serviceWorker' in navigator && !window.__SB_MOCK) navigator.serviceWorker.r
 const FASI = {
   idea: 'Idea', ricerca: 'Ricerca', copione: 'Copione', approvazione_copione: 'Copione da approvare', scene: 'Scene', voce: 'Voce',
   immagini: 'Immagini', montaggio: 'Montaggio', controllo: 'Controllo', approvazione_finale: 'Video da approvare',
+  approvazione_storyboard: 'Storyboard da approvare', correzione: 'Correzione scene', immagini_da_capo: 'Immagini da capo',
   pronto: 'Pronto', pubblicato: 'Pubblicato', errore: 'Errore',
 };
 const COLONNE = [
   { nome: 'Idee', fasi: ['idea'] },
   { nome: 'In lavorazione', fasi: ['ricerca', 'copione', 'scene', 'voce', 'immagini', 'montaggio', 'controllo'] },
-  { nome: 'Tocca a te', fasi: ['approvazione_copione', 'approvazione_finale', 'errore'] },
+  { nome: 'Tocca a te', fasi: ['approvazione_copione', 'approvazione_storyboard', 'approvazione_finale', 'errore'] },
   { nome: 'Pronti', fasi: ['pronto'] },
   { nome: 'Pubblicati', fasi: ['pubblicato'] },
 ];
 const DOVE = { claude: 'Claude API · Supabase', github: 'GitHub Actions', manuale: 'Manuale' };
 const STATO = { in_attesa: 'In attesa', al_lavoro: 'Al lavoro', fatto: 'Fatto', errore: 'Errore' };
-const chipFase = (f) => `<span class="chip ${['approvazione_copione', 'approvazione_finale'].includes(f) ? '' : f === 'errore' ? 'err' : ['pronto', 'pubblicato'].includes(f) ? 'ok' : f === 'idea' ? 'mute' : 'run'}"><i></i>${FASI[f]}</span>`;
+const chipFase = (f) => `<span class="chip ${['approvazione_copione', 'approvazione_storyboard', 'approvazione_finale'].includes(f) ? '' : f === 'errore' ? 'err' : ['pronto', 'pubblicato'].includes(f) ? 'ok' : f === 'idea' ? 'mute' : 'run'}"><i></i>${FASI[f]}</span>`;
 
 // ---------- stato dell'app ----------
 const S = { canali: [], canale: (() => { try { return localStorage.getItem('fbvid_canale'); } catch { return null; } })(), utente: null, agenti: [], video: [], lavori: [], pagina: 'ufficio', videoUfficio: null, agenteSel: null, demo: null, feedDemo: [], demoOut: {}, pin: null };
@@ -288,7 +289,7 @@ async function caricaTutto() {
   ]);
   if (v.error) { $('#pagina').innerHTML = '<div class="vuoto">Questo account non ha accesso a FB.VID.</div>'; return; }
   S.agenti = a.data || []; S.video = v.data || []; S.lavori = l.data || [];
-  const tuo = S.video.filter((x) => ['approvazione_copione', 'approvazione_finale', 'errore'].includes(x.fase)).length;
+  const tuo = S.video.filter((x) => ['approvazione_copione', 'approvazione_storyboard', 'approvazione_finale', 'errore'].includes(x.fase)).length;
   const c = $('#contaTuo'); if (c) { c.textContent = tuo; c.classList.toggle('nascosto', !tuo); }
   aggiornaTesta();
 }
@@ -408,7 +409,7 @@ function applicaStati(iniziale = false) {
   const attivi = righe.filter((r) => r.stato === 'al_lavoro');
   const att = attivi[0];
   if (!v) ufficio.pensiero('In ascolto', 'ascolto');
-  else if (['approvazione_copione', 'approvazione_finale'].includes(v.fase)) ufficio.pensiero('Aspetto la tua approvazione');
+  else if (['approvazione_copione', 'approvazione_storyboard', 'approvazione_finale'].includes(v.fase)) ufficio.pensiero('Aspetto la tua approvazione');
   else if (v.fase === 'errore') ufficio.pensiero('Produzione ferma: serve il tuo intervento');
   else if (attivi.length > 1) ufficio.pensiero(`Coordino ${attivi.length} agenti in parallelo`);
   else if (att) ufficio.pensiero(`Coordino · ${agente(att.agente).nome} al lavoro`);
@@ -700,12 +701,21 @@ async function apriVideo(id) {
     if (MOB.matches) { vibra(); trascinaVia(c, () => c.remove(), { soglia: 140 }); }
   }
   c.dataset.id = id;
+  const segnate = (v.piano || []).filter((s) => s.rifare).length;
+  const ripresa = v.metadati?.ripresa && v.metadati.ripresa !== 'ricerca' ? v.metadati.ripresa : null;
   const azioni = {
     idea: '<button class="btn oro" data-fase="ricerca">Avvia produzione</button>',
     approvazione_copione: '<button class="btn oro" data-fase="scene">Approva copione e continua</button><button class="btn" data-fase="copione">Rifai il copione</button>',
-    approvazione_finale: '<button class="btn oro" data-fase="pronto">Approva il video</button><button class="btn" data-fase="montaggio">Rimonta</button>',
+    approvazione_storyboard: `<button class="btn oro" data-fase="montaggio">Approva e monta</button><button class="btn" data-fase="correzione" ${segnate ? '' : 'disabled'}>${segnate === 1 ? 'Correggi la scena segnata' : segnate ? `Correggi ${segnate} scene segnate` : 'Correggi scene segnate'}</button>`,
+    approvazione_finale: `<button class="btn oro" data-fase="pronto">Approva il video</button>${v.piano?.length ? '<button class="btn" data-fase="approvazione_storyboard">Correggi delle scene</button>' : '<button class="btn" data-fase="montaggio">Rimonta</button>'}`,
     pronto: '<button class="btn oro" data-fase="pubblicato">Segna come pubblicato</button>',
-    errore: '<button class="btn oro" data-fase="ricerca">Riprova da capo</button>',
+    errore: v.metadati?.budget
+      ? `<button class="btn oro" id="piuBudget">Aggiungi 2 $ e continua</button>`
+      : `${ripresa ? `<button class="btn oro" data-fase="${ripresa}">Riprendi da dove si è fermato</button>` : ''}<button class="btn ${ripresa ? '' : 'oro'}" data-fase="ricerca">Ricomincia da capo</button>`,
+  }[v.fase] || '';
+  const costi = {
+    approvazione_storyboard: segnate ? `Correggere ${segnate === 1 ? '1 scena' : segnate + ' scene'} costa circa ${(0.03 * segnate + 0.05).toFixed(2).replace('.', ',')} $ e qualche minuto. Il montaggio non costa nulla in API.` : 'Tocca una scena per segnarla da rifare o cambiarne i testi. Il montaggio non costa nulla in API.',
+    approvazione_finale: v.piano?.length ? 'Puoi tornare allo storyboard e correggere solo le scene che non ti piacciono.' : '',
   }[v.fase] || '';
   const file = Object.entries(conUrl(v.output) || {}).filter(([, u]) => u).map(([k, u]) => `<a class="btn sm" href="${esc(u)}" target="_blank" rel="noopener">${esc(k)}</a>`).join(' ');
   const scritto = $('#copione', c)?.value;
@@ -717,6 +727,9 @@ async function apriVideo(id) {
     <div class="tappe">${ag.map((a) => `<div class="${a.stato}"><i></i>${esc(agente(a.agente).nome)}</div>`).join('')}</div>
     ${v.errore ? `<div class="avviso" style="color:var(--err);border-color:var(--err);background:#2a1512;margin-bottom:14px">${esc(v.errore)}</div>` : ''}
     <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:18px">${azioni}<button class="btn" id="guarda">${I.ufficio} Apri nella Sala</button><button class="btn ghost rosso" id="elimina" style="margin-left:auto">Elimina</button></div>
+    ${costi ? `<div class="nota-costo">${esc(costi)}</div>` : ''}
+    ${v.piano?.length ? `<div class="box"><h4>Storyboard · ${v.piano.length} scene ${segnate ? `<span class="chip"><i></i>${segnate} da correggere</span>` : ''}</h4>
+      <div class="storyboard">${v.piano.map((s, i) => { const u = conUrl(s.anteprima); return `<button class="sb-scena ${s.rifare ? 'segnata' : ''}" data-sc="${i}">${u ? `<img src="${esc(u)}" loading="lazy" alt="">` : '<div class="b-ph"></div>'}<b>${i + 1}</b>${s.rifare ? '<em>da rifare</em>' : ''}</button>`; }).join('')}</div></div>` : ''}
     <div class="box"><h4>Copione</h4>
       <textarea id="copione" style="min-height:240px" placeholder="Il copione arriverà dallo Sceneggiatore…">${esc(scritto ?? v.copione ?? '')}</textarea>
       <h4 style="margin-top:16px">La tua frase personale</h4>
@@ -737,11 +750,48 @@ async function apriVideo(id) {
   $('#salva', c).onclick = async () => { const { error } = await salva(); toast(error ? 'Errore nel salvataggio' : 'Salvato'); };
   $('#elimina', c).onclick = () => modale(`<h2 class="serif">Eliminare “${esc(v.titolo)}”?</h2><p style="color:var(--mute)">Si cancellano anche il lavoro degli agenti e il registro. Non si può annullare.</p><div class="azioni"><button class="btn" data-chiudi>Annulla</button><button class="btn oro" id="si">Elimina</button></div>`,
     (m, chiudi) => ($('#si', m).onclick = async () => { await sb.from('fv_video').delete().eq('id', v.id); chiudi(); c.remove(); await caricaTutto(); aggiorna(); toast('Produzione eliminata'); }));
+  $$('[data-sc]', c).forEach((b) => (b.onclick = () => schedaScena(v, +b.dataset.sc)));
+  $('#piuBudget', c) && ($('#piuBudget', c).onclick = async () => {
+    const m = { ...(v.metadati || {}), budget_extra: Number(v.metadati?.budget_extra || 0) + 2, budget: false };
+    await sb.from('fv_video').update({ fase: v.metadati?.ripresa || 'ricerca', errore: null, metadati: m }).eq('id', v.id);
+    await caricaTutto(); aggiorna(); toast('Budget aumentato: gli agenti ripartono');
+  });
   $$('[data-fase]', c).forEach((b) => (b.onclick = async () => {
+    if (b.dataset.fase === 'ricerca' && v.fase === 'errore' && !confirm('Ricominciare da capo rifà ricerca e copione (circa 1,5 $). Continuare?')) return;
     if (b.dataset.fase === 'scene') await salva();
     await sb.from('fv_video').update({ fase: b.dataset.fase, errore: null }).eq('id', v.id);
     await caricaTutto(); aggiorna();
   }));
+}
+
+// Una scena dello storyboard: anteprima grande, testi modificabili, "rifai immagine" con un'indicazione
+function schedaScena(v, i) {
+  const s = v.piano[i]; const u = conUrl(s.anteprima);
+  const tipi = { foto: 'Foto', citazione: 'Cartello', numero: 'Numero', mappa: 'Mappa', timeline: 'Timeline', giornale: 'Giornale', capitolo: 'Capitolo', intro: 'Titolo' };
+  modale(`<div class="sezione">Scena ${i + 1} di ${v.piano.length} · ${esc(tipi[s.tipo] || s.tipo)}${s.video ? ' · filmato' : ''}</div>
+    ${u ? `<img src="${esc(u)}" style="width:100%;border-radius:12px;margin:10px 0" alt="">` : ''}
+    <p style="color:var(--mute);font-size:14px;line-height:1.5">«${esc(s.voce || '')}»</p>
+    ${s.tipo === 'foto' ? `<label>Didascalia (luogo, anno)</label><input id="did" value="${esc(s.didascalia || '')}" placeholder="Nessuna">
+      <label>Nome a schermo</label><input id="nom" value="${esc(s.nome || '')}" placeholder="Nessuno">` : ''}
+    <label>Cosa vorresti vedere invece? (facoltativo)</label>
+    <textarea id="nota" placeholder="Es. mani che lavorano il cioccolato, una fabbrica degli anni '50…">${esc(s.rifare?.nota || '')}</textarea>
+    <div class="azioni">${s.rifare ? '<button class="btn" id="annulla">Togli segnalazione</button>' : ''}${s.tipo === 'foto' ? '<button class="btn" id="testi">Salva solo i testi</button>' : ''}<button class="btn oro" id="rifai">Rifai questa immagine</button></div>`,
+  (m, chiudi) => {
+    const salvaPiano = async (cambia, msg) => {
+      const piano = structuredClone(v.piano); cambia(piano[i]);
+      const { error } = await sb.from('fv_video').update({ piano }).eq('id', v.id);
+      if (error) return toast('Errore nel salvataggio');
+      v.piano = piano; chiudi(); vibra(); toast(msg); apriVideo(v.id);
+    };
+    $('#rifai', m).onclick = () => salvaPiano((x) => (x.rifare = { immagine: true, nota: $('#nota', m).value.trim() }), 'Scena segnata da rifare');
+    $('#testi', m) && ($('#testi', m).onclick = () => salvaPiano((x) => {
+      const d = $('#did', m).value.trim(), n = $('#nom', m).value.trim();
+      if (d) x.didascalia = d; else delete x.didascalia;
+      if (n) x.nome = n; else { delete x.nome; delete x.ruolo; }
+      x.rifare = { ...(x.rifare || {}), testi: true };
+    }, 'Testi salvati: l\'anteprima si aggiorna con la correzione'));
+    $('#annulla', m) && ($('#annulla', m).onclick = () => salvaPiano((x) => delete x.rifare, 'Segnalazione tolta'));
+  });
 }
 
 // =====================================================================

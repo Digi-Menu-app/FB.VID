@@ -452,3 +452,15 @@ body.mobile .login input{font-size:16px;padding:13px 14px}
 @media (prefers-reduced-motion:reduce){#pagina.mentra *,.mluce,.md-ag,.md-tot{animation:none!important;transition:none!important}}
 .mapp .ufficio-wrap>div,.mapp .palco{min-width:0}
 .feed .avviso,.feed .errore,.feed .ok{background:none;border:0;padding:0;border-radius:0;font-size:inherit}
+
+/* storyboard nella scheda video */
+.nota-costo{font-size:13px;color:var(--mute);margin:-6px 0 16px;padding:10px 12px;border-left:2px solid var(--oro);background:rgba(212,162,76,.06);border-radius:6px}
+.storyboard{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.sb-scena{position:relative;padding:0;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--pan2);aspect-ratio:16/9;transition:transform .2s,border-color .2s}
+.sb-scena:hover,.sb-scena:active{transform:scale(.97);border-color:var(--oro2)}
+.sb-scena img,.sb-scena .b-ph{width:100%;height:100%;object-fit:cover;display:block}
+.sb-scena b{position:absolute;left:6px;top:5px;font-size:11px;background:rgba(0,0,0,.65);padding:1px 6px;border-radius:6px}
+.sb-scena em{position:absolute;left:0;right:0;bottom:0;font-style:normal;font-size:11px;font-weight:700;background:var(--err);color:#fff;padding:2px}
+.sb-scena.segnata{border:2px solid var(--err)}
+body.mobile .storyboard{grid-template-columns:repeat(3,1fr);gap:6px}
+.btn[disabled]{opacity:.4;pointer-events:none}
