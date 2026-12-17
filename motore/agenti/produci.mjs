@@ -237,9 +237,26 @@ async function cercaPixabayVideo(q, quanti = 2) {
 
 const conLimite = async (lista, n, fn) => { const q = [...lista.entries()]; await Promise.all(Array.from({ length: n }, async () => { while (q.length) { const [i, x] = q.shift(); await fn(x, i); } })); };
 
+async function evocazioni(v, foto) {
+  const mappa = new Map();
+  for (let k = 0; k < foto.length; k += 60) {
+    const blocco = foto.slice(k, k + 60);
+    try {
+      const testo = await chiedi({ model: MODELLI.lavora, max_tokens: 12000, content: `Documentario su “${v.titolo}”. Per ogni scena scrivi 2 ricerche IN INGLESE per trovare su archivi stock (Pixabay) un FILMATO o una FOTO di atmosfera che illustri in modo coerente ciò che dice il narratore, anche se non mostra la persona vera. Esempio: «Pietro sperimenta nuove ricette» → "chocolatier hands mixing chocolate", "vintage pastry kitchen". Pensa all'epoca (anni '40 = vintage, bianco e nero, artigianale) e al senso della frase. Niente nomi propri di persone. 2-4 parole per ricerca.
+${blocco.map(([s, i]) => `${i}: «${(s.voce || '').slice(0, 200)}» (soggetto: ${s.soggetto || s.cerca?.[0] || ''})`).join('\n')}
+Rispondi SOLO con \`\`\`json {"scena": ["query 1", "query 2"], ...} usando il numero di scena come chiave.` });
+      const j = estraiJSON(testo);
+      for (const [n, q] of Object.entries(j || {})) if (Array.isArray(q)) mappa.set(+n, q.filter((x) => typeof x === 'string').slice(0, 2));
+    } catch (e) { diagnosi.push('Evocazioni: ' + String(e.message).slice(0, 60)); }
+  }
+  return mappa;
+}
+
 async function agenteArchivista(v, scene) {
   await inizia('archivista');
   const foto = scene.map((s, i) => [s, i]).filter(([s]) => s.tipo === 'foto' && !s.src);
+  const evoca = await evocazioni(v, foto);
+  await log('archivista', `Ricerche di atmosfera pronte per ${evoca.size} scene (filmati e foto coerenti con il racconto)`);
   mkdirSync(path.join(OUT, 'cand'), { recursive: true });
   await log('archivista', `Cerco candidati per ${foto.length} scene: ritratti ufficiali, archivi e foto`);
   const galleria = []; let fatte = 0;
@@ -250,8 +267,13 @@ async function agenteArchivista(v, scene) {
     for (const q of cerca.slice(0, 3)) { cand.push(...(await cercaCommons(q, 3))); if (cand.length >= 8) break; }
     for (const q of cerca.slice(0, 2)) cand.push(...(await cercaOpenverse(q, 3)));
     for (const q of cerca.slice(0, 2)) cand.push(...(await cercaPixabay(q, 2)));
-    if (!s.persona) for (const q of cerca.slice(0, 2)) { cand.push(...(await cercaPixabayVideo(q, 2))); }
-    const visti = new Set(); cand = cand.filter((c) => !visti.has(c.url) && visti.add(c.url)).slice(0, 10);
+    if (!s.persona) for (const q of cerca.slice(0, 1)) cand.push(...(await cercaPixabayVideo(q, 2)));
+    // atmosfera: filmati e foto che illustrano la frase (es. mani che lavorano il cioccolato)
+    for (const q of evoca.get(i) || []) {
+      cand.push(...(await cercaPixabayVideo(q, 2)).map((c) => ({ ...c, illustrativa: true })));
+      cand.push(...(await cercaPixabay(q, 1)).map((c) => ({ ...c, illustrativa: true })));
+    }
+    const visti = new Set(); cand = cand.filter((c) => !visti.has(c.url) && visti.add(c.url)).slice(0, 12);
     s._cand = [];
     for (const [k, c] of cand.entries()) {
       try {
@@ -351,16 +373,20 @@ async function agentePhotoEditor(v, scene) {
       const content = [{ type: 'text', text: `Scena ${i + 1} di un documentario su “${v.titolo}”.
 Il narratore dice: «${s.voce || ''}»
 Cosa deve mostrare l'immagine: ${s.soggetto || s.cerca}${s.persona ? `\nPersona: ${s.persona} (deve essere proprio lei/lui)` : ''}${s.didascalia ? `\nDidascalia a schermo: ${s.didascalia}` : ''}
-Ecco ${cand.length} candidati (alcuni sono FILMATI: vedi il fotogramma). Sii severo come un photo editor di un documentario professionale: scegli SOLO un'immagine che mostra davvero questo soggetto (persona, luogo, prodotto, epoca giusti) e che sia di buona qualità visiva. Una cosa simile ma diversa è sbagliata (un vigneto NON è un noccioleto, una via qualsiasi NON è una persona, una fabbrica generica NON è lo stabilimento Ferrero). Se nessuna è giusta, rispondi null: è meglio nessuna immagine che una sbagliata. A parità di pertinenza preferisci un FILMATO: dà movimento al documentario.
+Ecco ${cand.length} candidati (alcuni sono FILMATI: vedi il fotogramma). Lavora come il photo editor di un documentario professionale:
+1) Prima cerca un DOCUMENTO: un'immagine che mostra davvero il soggetto (persona, luogo, prodotto giusti). Una cosa simile ma diversa non è un documento (un vigneto NON è un noccioleto, una via qualsiasi NON è una persona).
+2) Se non c'è, va bene un'immagine ILLUSTRATIVA: un filmato o una foto di atmosfera che rende in modo coerente il senso della frase (es. «Pietro sperimenta» → mani che lavorano il cioccolato in un laboratorio). Deve essere coerente con epoca e contesto: niente oggetti moderni in una scena degli anni '40, niente marchi di altre aziende, niente cose che contraddicono il racconto.
+3) Se nemmeno questo c'è, rispondi null.
+A parità di qualità preferisci un FILMATO: dà movimento.
 Poi verifica il testo a schermo: "didascalia_ok" è true solo se la didascalia descrive esattamente ciò che si vede nell'immagine scelta; "nome_ok" è true solo se la persona indicata è davvero quella ritratta.` }];
       cand.forEach((c, k) => {
         content.push({ type: 'text', text: `Candidato ${k}: ${c.fonte} — “${c.titolo}”. ${c.descrizione || ''}` });
         content.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: readFileSync(c.mini).toString('base64') } });
       });
-      content.push({ type: 'text', text: 'Rispondi SOLO con ```json {"scelta": numero o null, "qualita": 1-10, "fuoco": {"x": 0-1, "y": 0-1}, "didascalia_ok": true/false, "nome_ok": true/false, "motivo": "breve"}. "fuoco" è il punto più importante da tenere in quadro (per esempio il volto).' });
+      content.push({ type: 'text', text: 'Rispondi SOLO con ```json {"scelta": numero o null, "genere": "documento" o "illustrativa", "qualita": 1-10, "fuoco": {"x": 0-1, "y": 0-1}, "didascalia_ok": true/false, "nome_ok": true/false, "motivo": "breve"}. "fuoco" è il punto più importante da tenere in quadro (per esempio il volto).' });
       try {
         const j = estraiJSON(await chiedi({ model: MODELLI.lavora, max_tokens: 700, content }));
-        if (Number.isInteger(j.scelta) && cand[j.scelta] && (j.qualita ?? 10) >= 6) scelta = { ...cand[j.scelta], fuoco: j.fuoco, motivo: j.motivo, didascaliaOk: j.didascalia_ok !== false, nomeOk: j.nome_ok !== false };
+        if (Number.isInteger(j.scelta) && cand[j.scelta] && (j.qualita ?? 10) >= 6) scelta = { ...cand[j.scelta], fuoco: j.fuoco, motivo: j.motivo, illustrativa: j.genere === 'illustrativa', didascaliaOk: j.didascalia_ok !== false && j.genere !== 'illustrativa', nomeOk: j.nome_ok !== false && j.genere !== 'illustrativa' };
         else scartate.push(`${i + 1}: ${j.motivo || 'nessun candidato adatto'}`);
       } catch (e) { scartate.push(`${i + 1}: errore di valutazione`); }
     } else scartate.push(`${i + 1}: nessun candidato`);
