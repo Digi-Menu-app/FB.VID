@@ -74,7 +74,7 @@ function schermataLogin() {
     avvio();
   };
   $('#entra').onclick = entra;
-  $('#password').onkeydown = (e) => e.key === 'Enter' && entra();
+  $('#password').addEventListener('keydown', (e) => { if (e.key === 'Enter') entra(); });
 }
 
 function guscio() {
