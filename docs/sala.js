@@ -123,16 +123,23 @@ export class Sala {
   }
 
   _misura() {
-    const w = this.box.clientWidth || 900;
-    const h = Math.round(Math.max(500, Math.min(820, w * 0.7)));
+    const w = this.box.clientWidth || this.box.parentElement?.clientWidth || 900;
+    const comp = w < 640; // telefono: anello verticale, nodi più piccoli
+    this.comp = comp;
+    this.box.classList.toggle('compatta', comp);
+    const h = comp ? Math.round(Math.max(430, Math.min(w * 1.3, (window.innerHeight || 800) * 0.66))) : Math.round(Math.max(500, Math.min(820, w * 0.7)));
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     this.w = w; this.h = h; this.dpr = dpr;
     this.cv.width = w * dpr; this.cv.height = h * dpr;
     this.cv.style.width = w + 'px'; this.cv.style.height = h + 'px';
     this.box.style.height = h + 'px';
     this.cx = w / 2; this.cy = h / 2 + 6;
-    const R = Math.min(w * 0.33, h * 0.35);
-    this.R = R; this.rb = R * 0.34; this.ra = Math.max(24, Math.min(40, R * 0.12));
+    const R = comp ? w * 0.26 : Math.min(w * 0.33, h * 0.35);
+    this.R = R;
+    this.kx = comp ? (w * 0.375) / R : 1.42;
+    this.ky = comp ? (h * 0.385) / R : 0.98;
+    this.rb = comp ? Math.min(w * 0.13, h * 0.11) : R * 0.34;
+    this.ra = comp ? Math.max(15, Math.min(21, w * 0.048)) : Math.max(24, Math.min(40, R * 0.12));
     const n = this.nodi.length;
     (this.settori || []).forEach((st) => {
       const m = (st.da + st.a) / 2;
@@ -140,14 +147,14 @@ export class Sala {
       const k = dentro ? 0.6 : 1.24;
       st.et.style.left = this.cx + Math.cos(m) * R * 1.42 * (dentro ? 0.72 : 1.2) + 'px';
       st.et.style.top = this.cy + Math.sin(m) * R * 0.98 * k + 'px';
-      st.et.style.display = st.multi ? '' : 'none';
+      st.et.style.display = st.multi && !comp ? '' : 'none';
     });
     this.nodi.forEach((nd, i) => {
       const ang = this.angoli?.get(nd.a.codice) ?? -Math.PI / 2 + (i / n) * TAU;
-      nd.x = this.cx + Math.cos(ang) * R * 1.42;
-      nd.y = this.cy + Math.sin(ang) * R * 0.98;
+      nd.x = this.cx + Math.cos(ang) * R * this.kx;
+      nd.y = this.cy + Math.sin(ang) * R * this.ky;
       nd.ang = ang;
-      nd.et.style.left = nd.x + 'px'; nd.et.style.top = (nd.y + this.ra + 14) + 'px';
+      nd.et.style.left = nd.x + 'px'; nd.et.style.top = (nd.y + this.ra + (comp ? 6 : 14)) + 'px';
       nd.ic.style.left = nd.x + 'px'; nd.ic.style.top = nd.y + 'px';
       nd.ic.style.width = nd.ic.style.height = this.ra * 1.15 + 'px';
       nd.fu.style.left = nd.x + 'px';
@@ -156,13 +163,13 @@ export class Sala {
       nd.fu.style.top = (sopra ? nd.y + this.ra + 58 : nd.y - this.ra - 26) + 'px';
     });
     this.etCervello.style.left = this.cx + 'px';
-    this.etCervello.style.top = (this.cy + this.rb + 22) + 'px';
+    this.etCervello.style.top = (this.cy + this.rb + (comp ? 14 : 22)) + 'px';
   }
 
   _colpito(e) {
     const r = this.cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
     if (Math.hypot(x - this.cx, y - this.cy) < this.rb * 1.1) return 'cervello';
-    const nd = this.nodi.find((n) => Math.hypot(x - n.x, y - n.y) < this.ra * 1.5);
+    const nd = this.nodi.find((n) => Math.hypot(x - n.x, y - n.y) < this.ra * (this.comp ? 2.1 : 1.5));
     return nd?.a.codice || null;
   }
   _clic(e) { const c = this._colpito(e); if (c) this.onSeleziona?.(c); }
@@ -180,7 +187,7 @@ export class Sala {
       nd.et.querySelector('em').textContent = { in_attesa: 'in attesa', al_lavoro: 'al lavoro', fatto: 'completato', errore: 'errore' }[stato];
     }
     nd.prog = nd.stato === 'fatto' ? 1 : nd.stato === 'al_lavoro' ? progresso / 100 : nd.stato === 'errore' ? nd.prog : 0;
-    if (nd.stato === 'al_lavoro') nd.et.querySelector('em').textContent = `al lavoro · ${Math.round(progresso)}%`;
+    if (nd.stato === 'al_lavoro') nd.et.querySelector('em').textContent = this.comp ? `${Math.round(progresso)}%` : `al lavoro · ${Math.round(progresso)}%`;
     if (messaggio !== undefined) this.fumetto(codice, messaggio);
     else if (nd.stato !== 'al_lavoro' && nd.stato !== 'errore') this.fumetto(codice, null);
   }
@@ -268,12 +275,12 @@ export class Sala {
     [[1.42, .98, .06], [1.05, .72, .045], [.7, .5, .035]].forEach(([kx, ky, a], i) => {
       c.strokeStyle = `rgba(150,170,220,${a})`; c.lineWidth = 1;
       c.setLineDash(i === 0 ? [] : [2, 6]); c.lineDashOffset = -T * (i + 1) * 6;
-      c.beginPath(); c.ellipse(0, 0, this.R * kx, this.R * ky, 0, 0, TAU); c.stroke();
+      c.beginPath(); c.ellipse(0, 0, this.R * kx * this.kx / 1.42, this.R * ky * this.ky / 0.98, 0, 0, TAU); c.stroke();
     });
     c.setLineDash([]);
     (this.settori || []).forEach((st) => {
       if (!st.multi) return;
-      const kx = this.R * 1.42 * 1.17, ky = this.R * 0.98 * 1.2;
+      const kx = this.R * this.kx * 1.17, ky = this.R * this.ky * (this.comp ? 1.12 : 1.2);
       c.strokeStyle = rgba(st.colore, .35); c.lineWidth = 2; c.lineCap = 'round';
       c.beginPath(); c.ellipse(0, 0, kx, ky, 0, st.da, st.a); c.stroke();
       const g = c.createRadialGradient(0, 0, 0, 0, 0, kx);
@@ -353,7 +360,7 @@ export class Sala {
   }
 
   _nodo(c, nd, T, dt) {
-    const { x, y } = nd, ra = this.ra, col = nd.a.colore;
+    const { x, y } = nd, sc = this.comp ? .62 : 1, ra = this.ra / sc, col = nd.a.colore; // su telefono tutto il nodo è in scala
     const target = { in_attesa: .22, al_lavoro: 1, fatto: .6, errore: .8 }[nd.stato];
     nd.energia = lerp(nd.energia, target, Math.min(1, dt / 300));
     nd.progVis = lerp(nd.progVis, nd.prog, Math.min(1, dt / 250));
@@ -363,7 +370,7 @@ export class Sala {
     const sx = nd.scossa ? Math.sin(T * 60) * 4 * nd.scossa : 0;
     const errCol = '#e5484d';
     const cc = nd.stato === 'errore' ? errCol : col;
-    c.save(); c.translate(x + sx, y);
+    c.save(); c.translate(x + sx, y); c.scale(sc, sc);
     // alone
     const ag = c.createRadialGradient(0, 0, ra * .3, 0, 0, ra * 2.6);
     ag.addColorStop(0, rgba(cc, .30 * nd.energia + nd.flash * .35)); ag.addColorStop(1, rgba(cc, 0));

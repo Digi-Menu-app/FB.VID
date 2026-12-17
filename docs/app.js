@@ -1,5 +1,5 @@
-import { Sala } from './sala.js?v=7';
-import { vistaOutput, DEMO } from './banco.js?v=7';
+import { Sala } from './sala.js?v=8';
+import { vistaOutput, DEMO } from './banco.js?v=8';
 
 // Chiave pubblicabile: fatta per stare nel browser. I dati sono protetti dalle regole RLS del database.
 const URL_SB = 'https://pwtevmagvvasteqtdpce.supabase.co';
@@ -25,7 +25,30 @@ const I = {
   play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>',
   stop: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>',
   piu: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  altro: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="6.5" height="6.5" rx="2"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="2"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="2"/><circle cx="16.75" cy="16.75" r="3.4"/></svg>',
+  installa: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>',
+  esci: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H4"/></svg>',
+  giu: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>',
 };
+
+// ---------- telefono e app installabile ----------
+const MOB = matchMedia('(max-width: 760px)');
+const vibra = (ms = 8) => { try { navigator.vibrate?.(ms); } catch {} };
+const ORDINE_TAB = ['ufficio', 'produzioni', 'idee', 'agenti'];
+let promptInstalla = null;
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); promptInstalla = e; $$('.installa').forEach((b) => b.classList.remove('nascosto')); });
+window.addEventListener('appinstalled', () => { promptInstalla = null; $$('.installa').forEach((b) => b.classList.add('nascosto')); toast('FB.VID installata'); });
+const installata = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const iOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+function installa() {
+  if (promptInstalla) { promptInstalla.prompt(); promptInstalla.userChoice.finally(() => (promptInstalla = null)); return; }
+  modale(`<h2 class="serif">Installa FB.VID</h2>
+    ${iOS() ? `<ol class="passi-inst"><li>Tocca il tasto <b>Condividi</b> di Safari (il quadrato con la freccia in su)</li><li>Scorri e scegli <b>Aggiungi alla schermata Home</b></li><li>Tocca <b>Aggiungi</b>: l'icona FB.VID compare tra le tue app</li></ol>`
+      : `<ol class="passi-inst"><li>Su <b>Android</b>: menu ⋮ di Chrome → <b>Installa app</b></li><li>Su <b>PC</b>: icona di installazione a destra nella barra degli indirizzi di Chrome o Edge</li></ol>`}
+    <p style="color:var(--mute)">Si apre a schermo intero come un'app vera e si aggiorna da sola.</p>
+    <div class="azioni"><button class="btn oro" data-chiudi>Ho capito</button></div>`);
+}
+if ('serviceWorker' in navigator && !window.__SB_MOCK) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 const FASI = {
   idea: 'Idea', ricerca: 'Ricerca', copione: 'Copione', approvazione_copione: 'Copione da approvare', scene: 'Scene', voce: 'Voce',
@@ -51,6 +74,7 @@ const agente = (c) => S.agenti.find((a) => a.codice === c) || { codice: c, nome:
 
 // ---------- avvio e accesso ----------
 async function avvio() {
+  document.body.classList.toggle('mobile', MOB.matches);
   const { data: { session } } = await sb.auth.getSession();
   if (!session) return schermataLogin();
   S.utente = session.user;
@@ -81,6 +105,8 @@ function schermataLogin() {
 }
 
 function guscio() {
+  document.body.classList.toggle('mobile', MOB.matches);
+  if (MOB.matches) return guscioMobile();
   const voci = [['ufficio', 'Sala di controllo'], ['produzioni', 'Produzioni'], ['idee', 'Idee'], ['agenti', 'Agenti'], ['canali', 'Canali'], ['impostazioni', 'Impostazioni']];
   $('#radice').innerHTML = `
     <div class="app">
@@ -88,23 +114,162 @@ function guscio() {
         <div class="marchio serif">FB<span>.</span>VID<small>AI PRODUCTION STUDIO</small></div>
         <div class="sel-canale"><label>Canale</label><select id="selCanale"></select></div>
         <nav class="nav">${voci.map(([k, t]) => `<button data-p="${k}">${I[k]}<span>${t}</span>${k === 'produzioni' ? '<b class="conta nascosto" id="contaTuo"></b>' : ''}</button>`).join('')}</nav>
+        <button class="btn sm installa ${promptInstalla ? '' : 'nascosto'}" id="installaPc" style="margin:0 6px 10px">${I.installa} Installa l'app</button>
         <div class="utente"><div class="av">${esc(S.utente.email[0].toUpperCase())}</div><div>${esc(S.utente.email)}</div><button class="btn sm ghost" id="esci" title="Esci">Esci</button></div>
       </aside>
       <main id="pagina"></main>
     </div>`;
   $$('.nav button').forEach((b) => (b.onclick = () => vai(b.dataset.p)));
-  $('#selCanale').onchange = async (e) => { S.canale = e.target.value; try { localStorage.setItem('fbvid_canale', S.canale); } catch {} fermaDemo(); S.videoUfficio = null; await caricaTutto(); vai(S.pagina); };
-  $('#esci').onclick = async () => { await sb.auth.signOut(); location.hash = ''; location.reload(); };
+  $('#selCanale').onchange = (e) => cambiaCanale(e.target.value);
+  $('#esci').onclick = esci;
+  $('#installaPc').onclick = installa;
   window.onhashchange = () => { const p = location.hash.slice(1); if (p && p !== S.pagina) vai(p); };
 }
 
-function vai(p) {
+async function cambiaCanale(id) {
+  S.canale = id; try { localStorage.setItem('fbvid_canale', S.canale); } catch {}
+  fermaDemo(); S.videoUfficio = null; await caricaTutto(); vai(S.pagina, true);
+}
+async function esci() { await sb.auth.signOut(); location.hash = ''; location.reload(); }
+
+// ---------- guscio per telefono ----------
+function guscioMobile() {
+  const tab = [['ufficio', 'Sala'], ['produzioni', 'Produzioni'], ['idee', 'Idee'], ['agenti', 'Agenti'], ['altro', 'Altro']];
+  $('#radice').innerHTML = `
+    <div class="mapp">
+      <header class="mtesta">
+        <div class="marchio serif">FB<span>.</span>VID</div>
+        <button class="mcanale" id="mCanale"><i></i><span id="mCanaleNome">…</span>${I.giu}</button>
+        <div class="mlive" id="mLive" title="Agenti al lavoro"><i></i><b>0</b></div>
+      </header>
+      <div class="mtira" id="mTira"><div></div></div>
+      <main id="pagina"></main>
+      <nav class="mtab" id="mTab"><span class="mluce" id="mLuce"></span>${tab.map(([k, t]) => `<button data-p="${k}">${I[k]}<span>${t}</span>${k === 'produzioni' ? '<b class="conta nascosto" id="contaTuo"></b>' : ''}</button>`).join('')}</nav>
+    </div>`;
+  $$('#mTab button').forEach((b) => (b.onclick = () => { vibra(); b.dataset.p === 'altro' ? foglioAltro() : vai(b.dataset.p); }));
+  $('#mCanale').onclick = foglioCanali;
+  $('#mLive').onclick = () => vai('ufficio');
+  window.onhashchange = () => { const p = location.hash.slice(1); if (p && p !== S.pagina) vai(p); };
+  gestiMobile();
+}
+
+function aggiornaTesta() {
+  const c = S.canali.find((x) => x.id === S.canale);
+  const n = $('#mCanaleNome'); if (n) { n.textContent = c?.nome || 'Canale'; $('#mCanale i').style.background = c?.colore || 'var(--oro)'; }
+  const ids = new Set(S.video.map((v) => v.id));
+  const lav = S.lavori.filter((l) => ids.has(l.video_id) && l.stato === 'al_lavoro').length;
+  const L = $('#mLive'); if (L) { L.querySelector('b').textContent = lav; L.classList.toggle('on', lav > 0); }
+}
+
+function foglioCanali() {
+  vibra();
+  modale(`<div class="sezione">Canale</div><h2 class="serif">Su quale canale lavori?</h2>
+    <div class="mlista">${S.canali.map((c) => `<button data-c="${c.id}" class="${c.id === S.canale ? 'on' : ''}"><i style="background:${c.colore || 'var(--oro)'}"></i><div><b>${esc(c.nome)}</b><span>${esc(c.nicchia || '')}</span></div><em>${c.stato === 'attivo' ? 'attivo' : 'in pausa'}</em></button>`).join('')}</div>`,
+  (m, chiudi) => $$('[data-c]', m).forEach((b) => (b.onclick = () => { vibra(); chiudi(); cambiaCanale(b.dataset.c); })));
+}
+
+function foglioAltro() {
+  modale(`<div class="mprofilo"><div class="av">${esc(S.utente.email[0].toUpperCase())}</div><div><b>${esc(S.utente.email)}</b><span>Amministratore</span></div></div>
+    <div class="mlista">
+      <button data-v="canali">${I.canali}<div><b>Canali</b><span>I tuoi canali YouTube e le loro regole</span></div></button>
+      <button data-v="impostazioni">${I.impostazioni}<div><b>Impostazioni</b><span>Voce, formato, manuale degli agenti</span></div></button>
+      ${installata() ? '' : `<button id="mInst">${I.installa}<div><b>Installa l'app</b><span>Sulla schermata Home, a schermo intero</span></div></button>`}
+      <button id="mEsci" class="rosso">${I.esci}<div><b>Esci</b></div></button>
+    </div>`, (m, chiudi) => {
+    $$('[data-v]', m).forEach((b) => (b.onclick = () => { vibra(); chiudi(); vai(b.dataset.v); }));
+    $('#mInst', m) && ($('#mInst', m).onclick = () => { chiudi(); installa(); });
+    $('#mEsci', m).onclick = esci;
+  });
+}
+
+function muoviLuce(p) {
+  const tab = ORDINE_TAB.includes(p) ? p : 'altro';
+  const b = $(`#mTab [data-p="${tab}"]`), luce = $('#mLuce'); if (!b || !luce) return;
+  $$('#mTab button').forEach((x) => x.classList.toggle('on', x === b));
+  luce.style.transform = `translateX(${b.offsetLeft + b.offsetWidth / 2 - 22}px)`;
+}
+
+// trascina verso il basso per chiudere un foglio
+function trascinaVia(el, chiudi, { soglia = 110 } = {}) {
+  let y0 = null, dy = 0, t0 = 0;
+  el.addEventListener('touchstart', (e) => {
+    if (el.scrollTop > 2 || e.target.closest('input,textarea,select,.banco-tab,video')) return;
+    y0 = e.touches[0].clientY; dy = 0; t0 = Date.now(); el.style.transition = 'none';
+  }, { passive: true });
+  el.addEventListener('touchmove', (e) => {
+    if (y0 === null) return;
+    dy = e.touches[0].clientY - y0;
+    if (dy < 0) { dy = 0; return; }
+    el.style.transform = `translateY(${dy}px)`;
+  }, { passive: true });
+  el.addEventListener('touchend', () => {
+    if (y0 === null) return;
+    y0 = null; el.style.transition = '';
+    const veloce = dy > 40 && Date.now() - t0 < 220;
+    if (dy > soglia || veloce) { vibra(6); el.style.transform = 'translateY(110%)'; setTimeout(chiudi, 200); }
+    else el.style.transform = '';
+  });
+}
+
+// gesti: scorri a destra/sinistra per cambiare sezione, tira giù per aggiornare
+function gestiMobile() {
+  const main = $('#pagina'), tira = $('#mTira');
+  let x0, y0, t0, blocca, pull = 0;
+  main.addEventListener('touchstart', (e) => {
+    const t = e.touches[0]; x0 = t.clientX; y0 = t.clientY; t0 = Date.now(); pull = 0;
+    blocca = !!e.target.closest('input,textarea,select,canvas,.sala,.banco-tab,.colonne,.mdiretta,.tappe,video,.lato');
+  }, { passive: true });
+  main.addEventListener('touchmove', (e) => {
+    if (x0 == null) return;
+    const t = e.touches[0], dy = t.clientY - y0, dx = t.clientX - x0;
+    if (window.scrollY <= 0 && dy > 0 && Math.abs(dy) > Math.abs(dx)) {
+      pull = Math.min(110, dy * 0.5);
+      tira.style.transform = `translateY(${pull}px)`;
+      tira.style.opacity = Math.min(1, pull / 60);
+      tira.firstElementChild.style.transform = `rotate(${pull * 4}deg)`;
+      tira.classList.toggle('pronto', pull > 70);
+    }
+  }, { passive: true });
+  main.addEventListener('touchend', async (e) => {
+    if (x0 == null) return;
+    const t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0, dt = Date.now() - t0;
+    x0 = null;
+    if (pull > 70) {
+      vibra(12); tira.classList.add('gira');
+      await caricaTutto(); vai(S.pagina, true);
+      tira.classList.remove('gira', 'pronto');
+    }
+    tira.style.transform = ''; tira.style.opacity = '';
+    if (pull) return;
+    if (!blocca && Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.7 && dt < 600 && !$('.velo') && !$('.cassetto')) {
+      const i = ORDINE_TAB.indexOf(S.pagina);
+      const j = i < 0 ? -1 : i + (dx < 0 ? 1 : -1);
+      if (j >= 0 && j < ORDINE_TAB.length) { vibra(); vai(ORDINE_TAB[j]); }
+    }
+  });
+  MOB.onchange = () => { guscio(); vai(S.pagina, true); aggiornaTesta(); };
+}
+
+function vai(p, ridisegna = false) {
   if (!PAGINE[p]) p = 'ufficio';
-  if (S.pagina === 'ufficio' && p !== 'ufficio') fermaDemo();
-  S.pagina = p;
-  history.replaceState(null, '', '#' + p);
-  $$('.nav button').forEach((b) => b.classList.toggle('on', b.dataset.p === p));
-  PAGINE[p]();
+  const prima = S.pagina;
+  if (prima === 'ufficio' && p !== 'ufficio') fermaDemo();
+  const fai = () => {
+    S.pagina = p;
+    history.replaceState(null, '', '#' + p);
+    $$('.nav button').forEach((b) => b.classList.toggle('on', b.dataset.p === p));
+    PAGINE[p]();
+    const pag = $('#pagina');
+    if (pag && !ridisegna) { pag.classList.remove('mentra'); void pag.offsetWidth; pag.classList.add('mentra'); clearTimeout(vai.t); vai.t = setTimeout(() => pag.classList.remove('mentra'), 900); }
+    if (MOB.matches && !ridisegna) window.scrollTo(0, 0);
+  };
+  const lento = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (MOB.matches && prima !== p && !ridisegna && document.startViewTransition && !lento) {
+    const a = ORDINE_TAB.indexOf(prima), b = ORDINE_TAB.indexOf(p);
+    document.documentElement.dataset.dir = b >= a || a < 0 ? 'avanti' : 'indietro';
+    document.startViewTransition(fai);
+  } else fai();
+  muoviLuce(p);
 }
 
 // ---------- dati ----------
@@ -125,6 +290,7 @@ async function caricaTutto() {
   S.agenti = a.data || []; S.video = v.data || []; S.lavori = l.data || [];
   const tuo = S.video.filter((x) => ['approvazione_copione', 'approvazione_finale', 'errore'].includes(x.fase)).length;
   const c = $('#contaTuo'); if (c) { c.textContent = tuo; c.classList.toggle('nascosto', !tuo); }
+  aggiornaTesta();
 }
 
 function ascolta() {
@@ -134,6 +300,7 @@ function ascolta() {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'fv_agente_lavoro' }, (p) => {
       const n = p.new; if (!n?.id) return;
       const i = S.lavori.findIndex((x) => x.id === n.id); i >= 0 ? (S.lavori[i] = n) : S.lavori.push(n);
+      aggiornaTesta();
       aggiorna();
     })
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'fv_registro' }, (p) => {
@@ -156,13 +323,14 @@ function aggiorna() {
 function modale(html, monta) {
   const v = document.createElement('div');
   v.className = 'velo';
-  v.innerHTML = `<div class="modale">${html}</div>`;
+  v.innerHTML = `<div class="modale">${MOB.matches ? '<div class="maniglia"></div>' : ''}${html}</div>`;
   document.body.appendChild(v);
-  const chiudi = () => v.remove();
+  const chiudi = () => { v.classList.add('esce'); setTimeout(() => v.remove(), MOB.matches ? 220 : 0); };
+  if (MOB.matches) trascinaVia($('.modale', v), () => v.remove());
   v.addEventListener('mousedown', (e) => e.target === v && chiudi());
   $$('[data-chiudi]', v).forEach((b) => (b.onclick = chiudi));
   monta?.(v, chiudi);
-  $('input,textarea', v)?.focus();
+  if (!MOB.matches) $('input,textarea', v)?.focus();
   return chiudi;
 }
 
@@ -193,6 +361,7 @@ function paginaUfficio() {
             </div>
           </div>
           <div id="scena"></div>
+          <div class="mdiretta" id="diretta"></div>
         </div>
         <div class="banco">
           <div class="banco-barra"><h3 class="serif">Banco di regia</h3><span class="chip mute" id="bancoModo"></span>
@@ -205,7 +374,8 @@ function paginaUfficio() {
       <div class="lato" id="lato"></div>
     </div>`;
   ufficio?.distruggi?.();
-  ufficio = new Sala($('#scena'), { onSeleziona: (c) => { S.agenteSel = c; ufficio.evidenzia(c); if (c !== 'cervello') S.pin = c; disegnaLato(); disegnaBanco(); } });
+  ufficio = new Sala($('#scena'), { onSeleziona: (c) => { vibra(); S.agenteSel = c; ufficio.evidenzia(c); if (c !== 'cervello') S.pin = c; disegnaLato(); disegnaBanco(); } });
+  if (MOB.matches) trascinaVia($('#lato'), () => { S.agenteSel = null; ufficio?.evidenzia(null); disegnaLato(); $('#lato').style.transform = ''; }, { soglia: 90 });
   ufficio.imposta(S.agenti.filter((a) => a.attivo));
   statiPrecedenti = new Map();
   if (S.agenteSel) ufficio.evidenzia(S.agenteSel);
@@ -275,7 +445,24 @@ function outputDi(codice) {
   if (S.demo) return S.demoOut[codice];
   return S.lavori.find((x) => x.video_id === S.videoUfficio && x.agente === codice)?.output;
 }
+function disegnaDiretta() {
+  const d = $('#diretta'); if (!d) return;
+  const att = S.agenti.filter((a) => a.attivo);
+  const prog = (c) => S.demo ? (statoDi(c) === 'fatto' ? 100 : 50) : S.lavori.find((x) => x.video_id === S.videoUfficio && x.agente === c)?.progresso || 0;
+  const fatti = att.filter((a) => statoDi(a.codice) === 'fatto').length;
+  const lav = att.filter((a) => statoDi(a.codice) === 'al_lavoro');
+  const err = att.filter((a) => statoDi(a.codice) === 'errore');
+  const firma = JSON.stringify([fatti, lav.map((a) => [a.codice, prog(a.codice)]), err.map((a) => a.codice)]);
+  if (d.dataset.f === firma) return; d.dataset.f = firma;
+  const tot = att.length || 1, C = 2 * Math.PI * 15;
+  d.innerHTML = `<div class="md-tot"><svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="15"/><circle cx="18" cy="18" r="15" class="v" style="stroke-dasharray:${C};stroke-dashoffset:${C * (1 - fatti / tot)}"/></svg><div><b>${fatti}/${tot}</b><span>completati</span></div></div>
+    ${[...err, ...lav].map((a) => { const p = statoDi(a.codice) === 'errore' ? 100 : prog(a.codice); return `<button class="md-ag ${statoDi(a.codice)}" data-a="${a.codice}" style="--c:${a.colore}"><svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="15"/><circle cx="18" cy="18" r="15" class="v" style="stroke-dasharray:${C};stroke-dashoffset:${C * (1 - p / 100)}"/></svg><i>${esc(a.nome[0])}</i><div><b>${esc(a.nome)}</b><span>${statoDi(a.codice) === 'errore' ? 'errore' : p + '%'}</span></div></button>`; }).join('')
+    || `<div class="md-quiete">${fatti === tot ? 'Tutti gli agenti hanno finito' : 'Nessun agente al lavoro'}</div>`}`;
+  $$('[data-a]', d).forEach((b) => (b.onclick = () => { vibra(); S.agenteSel = b.dataset.a; S.pin = b.dataset.a; ufficio?.evidenzia(b.dataset.a); disegnaLato(); disegnaBanco(); }));
+}
+
 function disegnaBanco(forza = false) {
+  disegnaDiretta();
   const corpo = $('#bancoCorpo'); if (!corpo) return;
   const att = S.agenti.filter((a) => a.attivo);
   const conMateriale = att.filter((a) => outputDi(a.codice) || statoDi(a.codice) !== 'in_attesa');
@@ -308,6 +495,10 @@ async function caricaFeed() {
 }
 
 function disegnaLato() {
+  disegnaLatoBase();
+  const l = $('#lato'); if (l) l.classList.toggle('aperto', !!S.agenteSel);
+}
+function disegnaLatoBase() {
   const l = $('#lato'); if (!l) return;
   if (!S.agenteSel) {
     l.innerHTML = `
@@ -504,7 +695,10 @@ async function apriVideo(id) {
   const v = S.video.find((x) => x.id === id); if (!v) return $('.cassetto')?.remove();
   const ag = S.lavori.filter((l) => l.video_id === v.id).sort((a, b) => a.ordine - b.ordine);
   let c = $('.cassetto');
-  if (!c) { c = document.createElement('div'); c.className = 'cassetto'; document.body.appendChild(c); }
+  if (!c) {
+    c = document.createElement('div'); c.className = 'cassetto'; document.body.appendChild(c);
+    if (MOB.matches) { vibra(); trascinaVia(c, () => c.remove(), { soglia: 140 }); }
+  }
   c.dataset.id = id;
   const azioni = {
     idea: '<button class="btn oro" data-fase="ricerca">Avvia produzione</button>',
@@ -537,7 +731,7 @@ async function apriVideo(id) {
       </details>`; }).join('')}</div>
     ${file ? `<div class="box" style="margin-top:16px"><h4>File pronti</h4>${file}</div>` : ''}
     ${v.metadati ? `<div class="box" style="margin-top:16px"><h4>Titolo, descrizione e tag</h4><pre style="white-space:pre-wrap;margin:0">${esc(JSON.stringify(v.metadati, null, 2))}</pre></div>` : ''}`;
-  $('#chiudiC', c).onclick = () => c.remove();
+  $('#chiudiC', c).onclick = () => { if (!MOB.matches) return c.remove(); c.style.transform = 'translateY(110%)'; setTimeout(() => c.remove(), 220); };
   $('#guarda', c).onclick = () => { c.remove(); S.videoUfficio = v.id; vai('ufficio'); };
   const salva = () => sb.from('fv_video').update({ copione: $('#copione', c).value, frase_sule: $('#frase', c).value }).eq('id', v.id);
   $('#salva', c).onclick = async () => { const { error } = await salva(); toast(error ? 'Errore nel salvataggio' : 'Salvato'); };
