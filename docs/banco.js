@@ -97,6 +97,11 @@ export const DEMO = {
     { tipo: 'audio', voce: 'Narratore documentario', durata: '15 min 12 s', trascrizione: ['Nel 1946 il cacao è un lusso.', 'Un pasticcere di Alba sta per avere un\'idea.', 'La risposta cresce sulle colline intorno a lui.', 'Il panetto diventa crema, la crema diventa Nutella.'] },
   ],
   archivista: [1, 2, 4, 6].map((k, i) => ({ tipo: 'immagini', totale: 41, filmati: i === 3 ? 9 : undefined, live: i < 3, immagini: [{ url: 'demo/alba.jpg', fonte: 'Archivio · Alba' }, { url: 'demo/laboratorio.jpg', fonte: 'Archivio · laboratorio' }, { url: F(2), fonte: 'Wikimedia Commons' }, { url: F(5), fonte: 'Pexels' }, { url: F(8), fonte: 'Ricostruzione' }, { url: F(11), fonte: 'Mappa' }].slice(0, k) })),
+  photo_editor: [
+    { tipo: 'immagini', totale: 41, live: true, immagini: [{ url: 'demo/alba.jpg', fonte: 'Scena 2 · Alba, vista corretta del centro storico' }] },
+    { tipo: 'immagini', totale: 41, live: true, immagini: [{ url: 'demo/alba.jpg', fonte: 'Scena 2 · Alba, vista corretta del centro storico' }, { url: 'demo/laboratorio.jpg', fonte: 'Scena 4 · Ritratto ufficiale da Wikidata' }, { url: 'demo/f08.jpg', fonte: 'Scena 6 · Giornale d\'epoca' }] },
+    { tipo: 'immagini', totale: 41, immagini: [{ url: 'demo/alba.jpg', fonte: 'Scena 2 · Alba, vista corretta del centro storico' }, { url: 'demo/laboratorio.jpg', fonte: 'Scena 4 · Ritratto ufficiale da Wikidata' }, { url: 'demo/f08.jpg', fonte: 'Scena 6 · Giornale d\'epoca' }, { url: 'demo/f05.jpg', fonte: 'Scena 9 · Laboratorio, anni \'40' }] },
+  ],
   montatore: [
     ...[2, 4, 6, 8, 10, 12].map((k, i) => ({ tipo: 'montaggio', live: true, progresso: Math.round(((i + 1) / 6) * 96), fase: ['grafiche', 'scene 1-20', 'scene 21-40', 'scene 41-60', 'sottotitoli', 'Short verticali'][i], corrente: F(k), fotogrammi: Array.from({ length: k }, (_, j) => F(j + 1)) })),
     { tipo: 'montaggio', video: 'demo/documentario.mp4', poster: 'demo/copertina.jpg', durata: '15 min 12 s', short: 3, fotogrammi: Array.from({ length: 12 }, (_, j) => F(j + 1)) },

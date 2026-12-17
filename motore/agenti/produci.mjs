@@ -12,6 +12,8 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { chiedi, estraiJSON, MODELLI, costoStimato } from './claude.mjs';
+import { agenteRicercatore, agenteSceneggiatore, agenteRegista } from './scrittura.mjs';
 
 const QUI = path.dirname(fileURLToPath(import.meta.url));
 const MOTORE = path.resolve(QUI, '..');
@@ -96,91 +98,154 @@ async function agenteVoce(v, scene) {
   await log('voce', `Voce pronta: ${minuti(totale)}`, 'ok');
 }
 
-// ---------- AGENTE ARCHIVISTA: Wikimedia Commons, poi Pixabay ----------
-// Regola da videomaker professionisti: meglio nessuna immagine che un'immagine sbagliata.
-const GENERICHE = new Set(['photo', 'foto', 'image', 'immagine', 'hills', 'colline', 'city', 'citta', 'old', 'vecchia', 'view', 'vista', 'storica', 'historic', 'with', 'della', 'delle', 'degli', 'from', 'panorama', 'paesaggio', 'landscape', 'oggi', 'today']);
-const parole = (t) => String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !GENERICHE.has(w));
-const pertinente = (query, testo) => {
-  const q = parole(query); if (!q.length) return true;
-  const t = parole(testo).join(' ');
-  const ok = q.filter((w) => t.includes(w.slice(0, Math.max(4, w.length - 2)))).length; // tollera piemonte/piemontese, nocciola/nocciole
-  return ok === q.length; // tutte le parole importanti devono comparire ("alba" da sola può voler dire aurora)
-};
+// ---------- AGENTE ARCHIVISTA 2.0: ritratti veri da Wikidata, candidati da Wikimedia Commons e Pixabay ----------
 const diagnosi = [];
-async function cercaWikimedia(q) {
-  const api = (par) => { const u = new URL('https://commons.wikimedia.org/w/api.php'); Object.entries({ format: 'json', formatversion: '2', ...par }).forEach(([k, v]) => u.searchParams.set(k, v)); return fetch(u, { headers: { 'User-Agent': UA, 'Api-User-Agent': UA, Accept: 'application/json' } }); };
-  let r1, j1;
-  for (let t = 0; t < 4; t++) { // la ricerca di Wikimedia a volte è "troppo occupata": riprova con calma
-    r1 = await api({ action: 'query', list: 'search', srsearch: q, srnamespace: '6', srlimit: '12' });
-    if (!r1.ok) { diagnosi.push(`Wikimedia ${r1.status} per “${q}”`); return null; }
-    j1 = await r1.json();
-    if (!/too-busy/.test(j1.error?.code || '')) break;
+const apiCommons = (par) => { const u = new URL('https://commons.wikimedia.org/w/api.php'); Object.entries({ format: 'json', formatversion: '2', ...par }).forEach(([k, v]) => u.searchParams.set(k, v)); return fetch(u, { headers: { 'User-Agent': UA, 'Api-User-Agent': UA, Accept: 'application/json' } }); };
+const pulisci = (x) => String(x?.value || '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+
+async function infoCommons(titoli) {
+  if (!titoli.length) return [];
+  const r = await apiCommons({ action: 'query', titles: titoli.join('|'), prop: 'imageinfo', iiprop: 'url|size|extmetadata', iiurlwidth: '2000' });
+  if (!r.ok) return [];
+  const pagine = (await r.json()).query?.pages || [];
+  return titoli.map((t) => pagine.find((p) => p.title === t)).filter((p) => p?.imageinfo?.[0]).map((p) => {
+    const ii = p.imageinfo[0], m = ii.extmetadata || {};
+    return { url: ii.thumburl || ii.url, w: ii.width, h: ii.height, titolo: p.title.replace(/^File:/, ''), descrizione: pulisci(m.ImageDescription).slice(0, 200), fonte: 'Wikimedia Commons', autore: pulisci(m.Artist).slice(0, 80), licenza: pulisci(m.LicenseShortName), pagina: ii.descriptionurl };
+  }).filter((c) => c.w >= 700 && /\.(jpe?g|png|webp|tiff?)$/i.test(c.titolo));
+}
+
+async function cercaCommons(q, quanti = 4) {
+  let j;
+  for (let t = 0; t < 4; t++) {
+    const r = await apiCommons({ action: 'query', list: 'search', srsearch: q, srnamespace: '6', srlimit: '10' });
+    if (!r.ok) { diagnosi.push(`Wikimedia ${r.status} per “${q}”`); return []; }
+    j = await r.json();
+    if (!/too-busy/.test(j.error?.code || '')) break;
     await new Promise((ok) => setTimeout(ok, 2500 * (t + 1)));
   }
-  const titoli = (j1.query?.search || []).map((x) => x.title).filter((t) => /\.(jpe?g|png|webp|tiff?)$/i.test(t));
-  if (!titoli.length) { diagnosi.push(`Wikimedia: 0 file per “${q}” (${JSON.stringify(j1).slice(0, 90)})`); return null; }
-  const r2 = await api({ action: 'query', titles: titoli.join('|'), prop: 'imageinfo', iiprop: 'url|size|extmetadata', iiurlwidth: '1920' });
-  if (!r2.ok) { diagnosi.push(`Wikimedia ${r2.status} (dettagli) per “${q}”`); return null; }
-  const pagine = (await r2.json()).query?.pages || [];
-  const pulisci = (x) => String(x?.value || '').replace(/<[^>]+>/g, '').trim();
-  for (const t of titoli) {
-    const p = pagine.find((x) => x.title === t);
-    const ii = p?.imageinfo?.[0];
-    if (!ii || ii.width < 900 || ii.width < ii.height * 0.8) continue;
-    const m = ii.extmetadata || {};
-    if (!pertinente(q, `${p.title} ${pulisci(m.ImageDescription)} ${pulisci(m.Categories)}`)) continue;
-    return { url: ii.thumburl || ii.url, fonte: 'Wikimedia Commons', autore: pulisci(m.Artist).slice(0, 80), licenza: pulisci(m.LicenseShortName), pagina: ii.descriptionurl };
-  }
-  diagnosi.push(`Wikimedia: ${titoli.length} file per “${q}” ma nessuno adatto`);
-  return null;
+  const titoli = (j.query?.search || []).map((x) => x.title).filter((t) => /\.(jpe?g|png|webp|tiff?)$/i.test(t));
+  return (await infoCommons(titoli)).slice(0, quanti);
 }
-async function cercaPixabay(q) {
+
+// Ritratto ufficiale di una persona: Wikidata (proprietà P18 = immagine) → file su Commons
+const cacheRitratti = new Map();
+async function ritrattoWikidata(nome) {
+  if (cacheRitratti.has(nome)) return cacheRitratti.get(nome);
+  const wd = (par) => { const u = new URL('https://www.wikidata.org/w/api.php'); Object.entries({ format: 'json', ...par }).forEach(([k, v]) => u.searchParams.set(k, v)); return fetch(u, { headers: { 'User-Agent': UA, 'Api-User-Agent': UA } }).then((r) => (r.ok ? r.json() : {})); };
+  let ris = [];
+  try {
+    const s = await wd({ action: 'wbsearchentities', search: nome, language: 'it', uselang: 'it', type: 'item', limit: '4' });
+    for (const e of s.search || []) {
+      if (/(azienda|company|famiglia|family|film|album|nave)/i.test(e.description || '')) continue;
+      const c = await wd({ action: 'wbgetclaims', entity: e.id, property: 'P18' });
+      const files = (c.claims?.P18 || []).map((x) => 'File:' + x.mainsnak?.datavalue?.value).filter(Boolean);
+      if (files.length) { ris = (await infoCommons(files)).map((x) => ({ ...x, ritratto: true, descrizione: `Ritratto ufficiale (Wikidata ${e.id}): ${e.label} — ${e.description || ''}` })); break; }
+    }
+  } catch (e) { diagnosi.push(`Wikidata: errore per ${nome}`); }
+  if (!ris.length) diagnosi.push(`Wikidata: nessun ritratto per ${nome}`);
+  cacheRitratti.set(nome, ris);
+  return ris;
+}
+
+async function cercaPixabay(q, quanti = 3) {
   const u = new URL('https://pixabay.com/api/');
-  Object.entries({ key: need('PIXABAY_API_KEY'), q, image_type: 'photo', orientation: 'horizontal', per_page: '5', safesearch: 'true', lang: 'it' }).forEach(([k, v]) => u.searchParams.set(k, v));
+  Object.entries({ key: need('PIXABAY_API_KEY'), q: q.slice(0, 99), image_type: 'photo', per_page: '6', safesearch: 'true' }).forEach(([k, v]) => u.searchParams.set(k, v));
   const r = await fetch(u);
-  if (!r.ok) return null;
-  const h = ((await r.json()).hits || []).find((x) => pertinente(q, x.tags));
-  if (!h) diagnosi.push(`Pixabay: nessuna immagine pertinente per “${q}”`);
-  return h ? { url: h.largeImageURL, fonte: 'Pixabay', autore: h.user, licenza: 'Pixabay Content License', pagina: h.pageURL } : null;
+  if (!r.ok) return [];
+  return ((await r.json()).hits || []).slice(0, quanti).map((h) => ({ url: h.largeImageURL, w: h.imageWidth, h: h.imageHeight, titolo: h.tags, descrizione: `Pixabay, tag: ${h.tags}`, fonte: 'Pixabay', autore: h.user, licenza: 'Pixabay Content License', pagina: h.pageURL }));
 }
+
+const conLimite = async (lista, n, fn) => { const q = [...lista.entries()]; await Promise.all(Array.from({ length: n }, async () => { while (q.length) { const [i, x] = q.shift(); await fn(x, i); } })); };
 
 async function agenteArchivista(v, scene) {
   await inizia('archivista');
-  mkdirSync(path.join(PUB, 'img'), { recursive: true });
-  const foto = scene.filter((s) => s.tipo === 'foto' && s.cerca && !s.src);
-  await log('archivista', `Cerco immagini per ${foto.length} scene`);
-  const trovate = [], crediti = [];
-  let ultima = null, n = 0;
-  for (const [i, s] of scene.entries()) {
-    if (!(s.tipo === 'foto' && s.cerca && !s.src)) continue;
-    n++;
-    let m = null;
-    for (const q of [s.cerca, ...(s.alternative || [])]) { m = (await cercaWikimedia(q)) || (await cercaPixabay(q)); if (m) break; }
-    if (!m) {
-      // nessuna immagine affidabile: la scena diventa grafica (niente foto a caso)
-      await log('archivista', `Nessuna immagine affidabile per “${s.cerca}”: la scena diventa una grafica`, 'avviso');
-      Object.assign(s, { tipo: 'citazione', testo: s.didascalia || s.cerca });
-      continue;
+  const foto = scene.map((s, i) => [s, i]).filter(([s]) => s.tipo === 'foto' && !s.src);
+  mkdirSync(path.join(OUT, 'cand'), { recursive: true });
+  await log('archivista', `Cerco candidati per ${foto.length} scene: ritratti ufficiali, archivi e foto`);
+  const galleria = []; let fatte = 0;
+  await conLimite(foto, 3, async ([s, i]) => {
+    const cerca = Array.isArray(s.cerca) ? s.cerca : [s.cerca, ...(s.alternative || [])].filter(Boolean);
+    let cand = [];
+    if (s.persona) cand.push(...(await ritrattoWikidata(s.persona)));
+    for (const q of cerca.slice(0, 3)) { cand.push(...(await cercaCommons(q, 3))); if (cand.length >= 8) break; }
+    if (cand.length < 5) for (const q of cerca.slice(0, 2)) cand.push(...(await cercaPixabay(q, 2)));
+    const visti = new Set(); cand = cand.filter((c) => !visti.has(c.url) && visti.add(c.url)).slice(0, 6);
+    s._cand = [];
+    for (const [k, c] of cand.entries()) {
+      try {
+        const r = await fetch(c.url, { headers: { 'User-Agent': UA } });
+        if (!r.ok) continue;
+        const grezzo = path.join(OUT, 'cand', `s${i}_${k}.raw`), mini = path.join(OUT, 'cand', `s${i}_${k}.jpg`);
+        writeFileSync(grezzo, Buffer.from(await r.arrayBuffer()));
+        ffmpeg('-i', grezzo, '-vf', 'scale=512:512:force_original_aspect_ratio=decrease', '-q:v', '5', mini);
+        s._cand.push({ ...c, grezzo, mini });
+      } catch { /* candidato illeggibile: si salta */ }
     }
-    const nome = `img/s${String(i + 1).padStart(2, '0')}.jpg`;
-    const file = path.join(PUB, nome);
-    const r = await fetch(m.url, { headers: { 'User-Agent': UA } });
-    if (!r.ok) { await log('archivista', `Download fallito (${r.status}) per “${s.cerca}”`, 'avviso'); continue; }
-    const grezzo = path.join(OUT, 'grezzo'); mkdirSync(OUT, { recursive: true });
-    writeFileSync(grezzo, Buffer.from(await r.arrayBuffer()));
-    ffmpeg('-i', grezzo, '-vf', "scale='min(2400,iw)':-2", '-q:v', '3', file);
-    const mini = path.join(OUT, 'mini.jpg');
-    ffmpeg('-i', file, '-vf', 'scale=480:-2', '-q:v', '5', mini);
-    const url = await carica(nome, mini, 'image/jpeg');
-    s.src = nome; ultima = nome;
-    trovate.push({ url, fonte: `${m.fonte}${m.licenza ? ' · ' + m.licenza : ''}` });
-    crediti.push({ scena: i + 1, ...m });
-    await agente('archivista', { progresso: Math.round((n / foto.length) * 100), output: { tipo: 'immagini', totale: foto.length, immagini: trovate, live: true } });
-    await log('archivista', `Scena ${i + 1}: ${m.fonte}`, 'info');
-  }
-  if (diagnosi.length) await log('archivista', 'Note di ricerca: ' + diagnosi.slice(0, 6).join(' · '), 'avviso');
-  await finisci('archivista', { tipo: 'immagini', totale: foto.length, immagini: trovate });
-  await log('archivista', `${trovate.length} immagini pronte, licenze registrate`, 'ok');
+    fatte++;
+    if (s._cand[0] && galleria.length < 30) galleria.push({ url: await carica(`candidati/s${String(i + 1).padStart(3, '0')}.jpg`, s._cand[0].mini, 'image/jpeg'), fonte: `Scena ${i + 1} · ${s._cand.length} candidati` });
+    await agente('archivista', { progresso: Math.round((fatte / foto.length) * 100), output: { tipo: 'immagini', totale: foto.length, immagini: galleria, live: true } });
+    if (fatte % 10 === 0) await log('archivista', `${fatte} scene su ${foto.length}: candidati raccolti`);
+  });
+  const tot = foto.reduce((a, [s]) => a + (s._cand?.length || 0), 0);
+  if (diagnosi.length) await log('archivista', 'Note: ' + [...new Set(diagnosi)].slice(0, 8).join(' · '), 'avviso');
+  await finisci('archivista', { tipo: 'immagini', totale: foto.length, immagini: galleria });
+  await log('archivista', `${tot} immagini candidate per ${foto.length} scene, passo al Photo Editor`, 'ok');
+}
+
+// ---------- AGENTE PHOTO EDITOR: Claude guarda i candidati e sceglie (o scarta tutto) ----------
+async function agentePhotoEditor(v, scene) {
+  await inizia('photo_editor');
+  mkdirSync(path.join(PUB, 'img'), { recursive: true });
+  const foto = scene.map((s, i) => [s, i]).filter(([s]) => s.tipo === 'foto' && !s.src);
+  await log('photo_editor', `Valuto le immagini di ${foto.length} scene`);
+  const scelte = [], crediti = [], scartate = []; let fatte = 0;
+  await conLimite(foto, 3, async ([s, i]) => {
+    const cand = s._cand || [];
+    let scelta = null;
+    if (cand.length) {
+      const content = [{ type: 'text', text: `Scena ${i + 1} di un documentario su “${v.titolo}”.
+Il narratore dice: «${s.voce || ''}»
+Cosa deve mostrare l'immagine: ${s.soggetto || s.cerca}${s.persona ? `\nPersona: ${s.persona} (deve essere proprio lei/lui)` : ''}${s.didascalia ? `\nDidascalia a schermo: ${s.didascalia}` : ''}
+Ecco ${cand.length} candidati. Sii severo come un photo editor di un documentario professionale: scegli SOLO un'immagine che mostra davvero questo soggetto (persona, luogo, prodotto, epoca giusti) e che sia di buona qualità visiva. Se nessuna è giusta, rispondi null: è meglio nessuna immagine che una sbagliata.` }];
+      cand.forEach((c, k) => {
+        content.push({ type: 'text', text: `Candidato ${k}: ${c.fonte} — “${c.titolo}”. ${c.descrizione || ''}` });
+        content.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: readFileSync(c.mini).toString('base64') } });
+      });
+      content.push({ type: 'text', text: 'Rispondi SOLO con ```json {"scelta": numero o null, "qualita": 1-10, "fuoco": {"x": 0-1, "y": 0-1}, "motivo": "breve"}. "fuoco" è il punto più importante da tenere in quadro (per esempio il volto).' });
+      try {
+        const j = estraiJSON(await chiedi({ model: MODELLI.lavora, max_tokens: 700, content }));
+        if (Number.isInteger(j.scelta) && cand[j.scelta] && (j.qualita ?? 10) >= 6) scelta = { ...cand[j.scelta], fuoco: j.fuoco, motivo: j.motivo };
+        else scartate.push(`${i + 1}: ${j.motivo || 'nessun candidato adatto'}`);
+      } catch (e) { scartate.push(`${i + 1}: errore di valutazione`); }
+    } else scartate.push(`${i + 1}: nessun candidato`);
+
+    if (scelta) {
+      const nome = `img/s${String(i + 1).padStart(3, '0')}.jpg`;
+      ffmpeg('-i', scelta.grezzo, '-vf', "scale='min(2400,iw)':-2", '-q:v', '3', path.join(PUB, nome));
+      const [w, h] = execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', path.join(PUB, nome)]).toString().trim().split(',').map(Number);
+      s.src = nome;
+      s.layout = h > w * 0.95 ? 'ritratto' : 'pieno';
+      if (scelta.fuoco && typeof scelta.fuoco.x === 'number') s.fuoco = { x: Math.min(1, Math.max(0, scelta.fuoco.x)), y: Math.min(1, Math.max(0, scelta.fuoco.y)) };
+      if (scelte.length < 40) scelte.push({ url: await carica(`scelte/s${String(i + 1).padStart(3, '0')}.jpg`, scelta.mini, 'image/jpeg'), fonte: `Scena ${i + 1} · ${scelta.motivo || scelta.fonte}`.slice(0, 90) });
+      crediti.push({ scena: i + 1, fonte: scelta.fonte, autore: scelta.autore, licenza: scelta.licenza, pagina: scelta.pagina });
+    }
+    fatte++;
+    await agente('photo_editor', { progresso: Math.round((fatte / foto.length) * 100), output: { tipo: 'immagini', totale: foto.length, immagini: scelte, live: true } });
+    if (fatte % 10 === 0) await log('photo_editor', `${fatte} scene valutate su ${foto.length}`);
+  });
+
+  // scene senza immagine affidabile: si riusa l'immagine giusta più vicina (stesso soggetto o scena precedente), mai una foto a caso
+  scene.forEach((s, i) => {
+    if (s.tipo !== 'foto' || s.src) return;
+    const stessaPersona = s.persona && scene.find((x) => x.src && x.persona === s.persona);
+    const vicina = stessaPersona || [...scene.slice(0, i)].reverse().find((x) => x.tipo === 'foto' && x.src);
+    if (vicina) Object.assign(s, { src: vicina.src, layout: vicina.layout, fuoco: vicina.fuoco, movimento: vicina.movimento === 'zoom-in' ? 'pan-dx' : 'zoom-in', nome: undefined, ruolo: undefined });
+    else Object.assign(s, { tipo: 'citazione', testo: s.didascalia || s.soggetto || '' });
+  });
+  scene.forEach((s) => delete s._cand);
+  if (scartate.length) await log('photo_editor', `Scartate per qualità o pertinenza: ${scartate.length} scene (riuso immagini vicine)`, 'avviso');
+  await finisci('photo_editor', { tipo: 'immagini', totale: foto.length, immagini: scelte });
+  await log('photo_editor', `${crediti.length} immagini approvate su ${foto.length} scene`, 'ok');
   return crediti;
 }
 
@@ -247,28 +312,45 @@ async function agenteMontatore(v, scene, crediti) {
   }).eq('id', VID);
 }
 
-// ---------- regia del lavoro ----------
+// ---------- regia del lavoro (il Cervello di oggi: segue le fasi) ----------
 async function main() {
-  const { data: lista } = await sb.from('fv_video').select('*').eq('fase', 'voce').order('aggiornato_il').limit(1);
-  const v = lista?.[0];
-  if (!v) { console.log('Nessuna produzione in attesa di voce.'); return; }
+  const { data: lista } = await sb.from('fv_video').select('*').in('fase', ['ricerca', 'copione', 'scene', 'voce']).order('aggiornato_il').limit(1);
+  let v = lista?.[0];
+  if (!v) { console.log('Nessuna produzione da lavorare.'); return; }
   VID = v.id;
-  const scene = structuredClone(v.scene?.scene || v.scene || []);
-  if (!Array.isArray(scene) || !scene.length) { await fase('errore', { errore: 'Mancano le scene del Regista' }); return; }
-  console.log(`Produzione: ${v.titolo} (${VID}), ${scene.length} scene`);
-  for (const d of ['voce', 'img']) if (existsSync(path.join(PUB, d))) rmSync(path.join(PUB, d), { recursive: true });
+  const { data: man } = await sb.from('fv_impostazioni').select('valore').eq('chiave', 'manuale').maybeSingle();
+  const h = { log, agente, inizia, finisci, manuale: man?.valore?.regole || [], salvaVideo: (campi) => sb.from('fv_video').update(campi).eq('id', VID) };
+  console.log(`Produzione: ${v.titolo} (${VID}), fase ${v.fase}`);
   try {
+    if (v.fase === 'ricerca' || v.fase === 'copione') {
+      const dossier = v.fase === 'copione' && v.ricerca ? v.ricerca : await agenteRicercatore(h, v);
+      await fase('copione');
+      await agenteSceneggiatore(h, { ...v, ricerca: dossier }, dossier);
+      await fase('approvazione_copione');
+      await log('sceneggiatore', 'Copione pronto: tocca a te leggerlo, aggiungere la tua frase e approvarlo', 'avviso');
+      await log('sceneggiatore', `Spesa API stimata per questa fase: ${costoStimato()} $`);
+      return;
+    }
+    if (v.fase === 'scene') {
+      await agenteRegista(h, v);
+      await fase('voce');
+      v = (await sb.from('fv_video').select('*').eq('id', VID).single()).data;
+    }
+    const scene = structuredClone(v.scene?.scene || v.scene || []);
+    if (!Array.isArray(scene) || !scene.length) { await fase('errore', { errore: 'Mancano le scene del Regista' }); return; }
+    for (const d of ['voce', 'img']) if (existsSync(path.join(PUB, d))) rmSync(path.join(PUB, d), { recursive: true });
     await agenteVoce(v, scene);
     await fase('immagini');
-    const crediti = await agenteArchivista(v, scene);
+    await agenteArchivista(v, scene);
+    const crediti = await agentePhotoEditor(v, scene);
     await fase('montaggio');
     await agenteMontatore(v, scene, crediti);
     await fase('approvazione_finale');
-    await log('montatore', 'Produzione pronta: tocca a te approvare il video', 'avviso');
+    await log('montatore', `Produzione pronta: tocca a te approvare il video. Spesa API stimata: ${costoStimato()} $`, 'avviso');
   } catch (e) {
     console.error(e);
     const { data: att } = await sb.from('fv_agente_lavoro').select('agente').eq('video_id', VID).eq('stato', 'al_lavoro').limit(1);
-    const chi = att?.[0]?.agente || 'montatore';
+    const chi = att?.[0]?.agente || 'regista';
     await agente(chi, { stato: 'errore', errore: String(e.message || e).slice(0, 400) });
     await log(chi, `Errore: ${String(e.message || e).slice(0, 300)}`, 'errore');
     await fase('errore', { errore: `${chi}: ${String(e.message || e).slice(0, 300)}` });

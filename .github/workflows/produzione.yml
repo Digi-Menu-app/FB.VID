@@ -1,9 +1,9 @@
-name: Agenti di produzione (Voce, Archivista, Montatore)
+name: Agenti FB.VID (ricerca, copione, regia, voce, immagini, montaggio)
 
 on:
   workflow_dispatch:
   schedule:
-    - cron: '*/15 * * * *'   # controlla ogni 15 minuti se c'è una produzione pronta per la voce
+    - cron: '*/10 * * * *'   # ogni 10 minuti il Cervello controlla se c'è lavoro
 
 concurrency:
   group: produzione
@@ -24,7 +24,7 @@ jobs:
         env:
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
         run: |
-          n=$(curl -s "https://pwtevmagvvasteqtdpce.supabase.co/rest/v1/fv_video?fase=eq.voce&select=id" \
+          n=$(curl -s "https://pwtevmagvvasteqtdpce.supabase.co/rest/v1/fv_video?fase=in.(ricerca,copione,scene,voce)&select=id" \
             -H "apikey: $SUPABASE_SERVICE_KEY" -H "Authorization: Bearer $SUPABASE_SERVICE_KEY" | grep -o '"id"' | wc -l)
           echo "Produzioni in attesa: $n"
           echo "n=$n" >> "$GITHUB_OUTPUT"
@@ -52,5 +52,6 @@ jobs:
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           GH_TOKEN: ${{ github.token }}
         run: node agenti/produci.mjs

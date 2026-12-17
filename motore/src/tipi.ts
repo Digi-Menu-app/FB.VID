@@ -20,6 +20,8 @@ export type Scena = Base &
         didascalia?: string; // es. "Alba, anni '40"
         nome?: string; // lower third
         ruolo?: string;
+        fuoco?: { x: number; y: number }; // punto da tenere in quadro (0-1), scelto dal Photo Editor
+        layout?: "pieno" | "ritratto"; // ritratto: foto verticale incorniciata su sfondo sfocato
       }
     | { tipo: "timeline"; titolo?: string; eventi: { anno: string; testo: string }[] }
     | {

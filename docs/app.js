@@ -1,5 +1,5 @@
-import { Sala } from './sala.js?v=5';
-import { vistaOutput, DEMO } from './banco.js?v=5';
+import { Sala } from './sala.js?v=6';
+import { vistaOutput, DEMO } from './banco.js?v=6';
 
 // Chiave pubblicabile: fatta per stare nel browser. I dati sono protetti dalle regole RLS del database.
 const URL_SB = 'https://pwtevmagvvasteqtdpce.supabase.co';
@@ -365,6 +365,7 @@ const COPIONI_DEMO = {
   regista: ['Divido il copione in scene', 'Scena 12: mappa animata Alba → Germania', 'Scelgo la musica per ogni atto', '68 scene e 3 momenti per gli Short'],
   voce: ['Genero la voce del narratore', 'Capitolo 2 di 4', 'Allineo le parole ai sottotitoli', 'Voce pronta: 15 min 12 s'],
   archivista: ["Cerco foto d'archivio", 'Scaricate 18 foto su 41', 'Controllo le licenze', '41 immagini e 9 filmati pronti'],
+  photo_editor: ['Guardo i candidati della scena 2', 'Scartata: foto generica, non è Alba', 'Scena 4: ritratto ufficiale approvato', '38 immagini approvate su 41 scene'],
   montatore: ['Preparo le grafiche', 'Montaggio 34%', 'Montaggio 78%', 'Video lungo e 3 Short esportati'],
   controllo: ['Guardo il video a velocità doppia', 'Controllo date e nomi', 'Tutto corretto: video approvato'],
   tiktok_editor: ['Scelgo i 3 momenti più forti', 'Clip pronte: teaser, riassunto, curiosità'],

@@ -107,11 +107,11 @@ export const Sottotitoli: React.FC<{ voce?: string; parole?: Parola[]; durata: n
 };
 
 // Immagine a tutto schermo con sfondo sfocato (per foto con proporzioni diverse)
-export const ImgRiempi: React.FC<{ src: string; style?: React.CSSProperties; copri?: boolean }> = ({ src, style, copri }) => (
+export const ImgRiempi: React.FC<{ src: string; style?: React.CSSProperties; copri?: boolean; pos?: string }> = ({ src, style, copri, pos = "50% 50%" }) => (
   <AbsoluteFill style={{ overflow: "hidden" }}>
     <Img src={staticFile(src)} style={{ width: "100%", height: "100%", objectFit: "cover", filter: "blur(30px) brightness(0.5)", transform: "scale(1.2)" }} />
     <AbsoluteFill style={style}>
-      <Img src={staticFile(src)} style={{ width: "100%", height: "100%", objectFit: copri ? "cover" : "contain" }} />
+      <Img src={staticFile(src)} style={{ width: "100%", height: "100%", objectFit: copri ? "cover" : "contain", objectPosition: pos }} />
     </AbsoluteFill>
   </AbsoluteFill>
 );
