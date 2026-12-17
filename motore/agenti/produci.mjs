@@ -207,6 +207,23 @@ async function cercaPixabay(q, quanti = 3) {
   return ((await r.json()).hits || []).slice(0, quanti).map((h) => ({ url: h.largeImageURL, w: h.imageWidth, h: h.imageHeight, titolo: h.tags, descrizione: `Pixabay, tag: ${h.tags}`, fonte: 'Pixabay', autore: h.user, licenza: 'Pixabay Content License', pagina: h.pageURL }));
 }
 
+// Openverse: milioni di foto libere (Flickr, musei, archivi) con licenza che permette uso commerciale e modifica
+let openverseFermo = false;
+async function cercaOpenverse(q, quanti = 3) {
+  if (openverseFermo) return [];
+  try {
+    const u = new URL('https://api.openverse.org/v1/images/');
+    Object.entries({ q: q.slice(0, 120), license_type: 'commercial,modification', page_size: '8', mature: 'false' }).forEach(([k, v]) => u.searchParams.set(k, v));
+    const r = await fetch(u, { headers: { 'User-Agent': UA } });
+    if (r.status === 429) { openverseFermo = true; diagnosi.push('Openverse: limite giornaliero raggiunto'); return []; }
+    if (!r.ok) return [];
+    return ((await r.json()).results || []).filter((x) => x.url && (x.width || 1200) >= 900).slice(0, quanti).map((x) => ({
+      url: x.url, w: x.width, h: x.height, titolo: x.title || '', descrizione: `Openverse (${x.source || x.provider}): ${x.title || ''}`,
+      fonte: `Openverse · ${x.source || x.provider}`, autore: x.creator, licenza: `${(x.license || '').toUpperCase()} ${x.license_version || ''}`.trim(), pagina: x.foreign_landing_url,
+    }));
+  } catch { return []; }
+}
+
 async function cercaPixabayVideo(q, quanti = 2) {
   const u = new URL('https://pixabay.com/api/videos/');
   Object.entries({ key: need('PIXABAY_API_KEY'), q: q.slice(0, 99), per_page: '6', safesearch: 'true' }).forEach(([k, v]) => u.searchParams.set(k, v));
@@ -231,9 +248,10 @@ async function agenteArchivista(v, scene) {
     let cand = [];
     if (s.persona) cand.push(...(await ritrattoWikidata(s.persona)));
     for (const q of cerca.slice(0, 3)) { cand.push(...(await cercaCommons(q, 3))); if (cand.length >= 8) break; }
+    for (const q of cerca.slice(0, 2)) cand.push(...(await cercaOpenverse(q, 3)));
     for (const q of cerca.slice(0, 2)) cand.push(...(await cercaPixabay(q, 2)));
     if (!s.persona) for (const q of cerca.slice(0, 2)) { cand.push(...(await cercaPixabayVideo(q, 2))); }
-    const visti = new Set(); cand = cand.filter((c) => !visti.has(c.url) && visti.add(c.url)).slice(0, 8);
+    const visti = new Set(); cand = cand.filter((c) => !visti.has(c.url) && visti.add(c.url)).slice(0, 10);
     s._cand = [];
     for (const [k, c] of cand.entries()) {
       try {
@@ -254,6 +272,69 @@ async function agenteArchivista(v, scene) {
   if (diagnosi.length) await log('archivista', 'Note: ' + [...new Set(diagnosi)].slice(0, 8).join(' · '), 'avviso');
   await finisci('archivista', { tipo: 'immagini', totale: foto.length, immagini: galleria });
   await log('archivista', `${tot} immagini candidate per ${foto.length} scene, passo al Photo Editor`, 'ok');
+}
+
+// ---------- REGIA VISIVA: per le scene senza foto sceglie grafica o dettaglio, mai la stessa foto di fila ----------
+async function regiaVisiva(v, scene) {
+  const orfane = scene.map((s, i) => [s, i]).filter(([s]) => s.tipo === 'foto' && !s.src);
+  if (!orfane.length) return;
+  const proprie = scene.map((s, i) => [s, i]).filter(([s]) => s.tipo === 'foto' && s.src).map(([s, i]) => ({ scena: i, mostra: s.soggetto || s.didascalia || s.cerca?.[0] || '', persona: s.persona || undefined }));
+  await log('photo_editor', `Regia visiva: ${orfane.length} scene senza foto propria, scelgo grafiche e dettagli`);
+  let piano = [];
+  try {
+    const testo = await chiedi({ model: MODELLI.lavora, max_tokens: 20000, content: `Sei il regista visivo di un documentario professionale su “${v.titolo}”. Alcune scene non hanno una foto propria. Per ognuna scegli la soluzione visiva migliore, varia e coerente con ciò che dice il narratore. Vietato ripetere la stessa foto in due scene di fila: lo spettatore se ne accorge.
+
+Foto disponibili (scena → cosa mostra):
+${proprie.map((p) => `${p.scena}: ${p.mostra}${p.persona ? ' [' + p.persona + ']' : ''}`).join('\n')}
+
+Scene da risolvere:
+${orfane.map(([s, i]) => `${i}: narratore «${(s.voce || '').slice(0, 220)}» — doveva mostrare: ${s.soggetto || s.cerca?.[0] || ''}${s.persona ? ' — persona: ' + s.persona : ''}`).join('\n')}
+
+Per ogni scena una sola di queste soluzioni:
+- {"scena": n, "tipo": "dettaglio", "foto": n_foto, "fuoco": {"x":0-1,"y":0-1}} → un particolare ingrandito di una foto disponibile, SOLO se quella foto c'entra davvero con la frase
+- {"scena": n, "tipo": "numero", "valore": numero, "prefisso": "", "suffisso": "", "etichetta": "breve"} → se la frase contiene una cifra importante
+- {"scena": n, "tipo": "timeline", "titolo": "", "eventi": [{"anno": "1946", "testo": "breve"}]} → per date in sequenza (2-4 eventi)
+- {"scena": n, "tipo": "mappa", "zona": "italia|europa|mondo", "punti": [{"nome": "", "lat": 0, "lon": 0, "anno": ""}], "percorso": false} → per luoghi o espansione
+- {"scena": n, "tipo": "giornale", "testata": "", "data": "", "titolo": "", "sottotitolo": "", "ricostruzione": true} → per un evento pubblico (è una ricostruzione grafica, non un vero articolo)
+- {"scena": n, "tipo": "persona", "nome": "", "ruolo": ""} → presentazione elegante di una persona di cui non c'è foto
+- {"scena": n, "tipo": "cartello", "testo": "max 8 parole"} → una frase chiave in tipografia
+Usa solo fatti presenti nella frase o certi. Alterna le soluzioni: non più di 2 scene di fila dello stesso tipo.
+Rispondi SOLO con \`\`\`json [ ... ]` });
+    piano = estraiJSON(testo);
+    if (!Array.isArray(piano)) piano = piano.scene || [];
+  } catch (e) { await log('photo_editor', `Regia visiva non riuscita (${String(e.message).slice(0, 80)}): uso cartelli`, 'avviso'); }
+
+  const usi = new Map();
+  scene.forEach((s) => s.src && usi.set(s.src, (usi.get(s.src) || 0) + 1));
+  const perScena = new Map(piano.filter((p) => Number.isInteger(p?.scena)).map((p) => [p.scena, p]));
+  const conteggio = {};
+  for (const [s, i] of orfane) {
+    const p = perScena.get(i) || {};
+    const prima = scene[i - 1], dopo = scene[i + 1];
+    const testi = () => { delete s.didascalia; delete s.video; delete s.nome; delete s.ruolo; };
+    let fatto = false;
+    if (p.tipo === 'dettaglio' && scene[p.foto]?.src) {
+      const src = scene[p.foto].src;
+      if (prima?.src !== src && dopo?.src !== src && (usi.get(src) || 0) < 3) {
+        testi();
+        Object.assign(s, { src, layout: 'pieno', dettaglio: true, fuoco: p.fuoco && typeof p.fuoco.x === 'number' ? p.fuoco : { x: 0.5, y: 0.45 }, movimento: scene[p.foto].movimento === 'zoom-in' ? 'pan-dx' : 'zoom-in' });
+        usi.set(src, (usi.get(src) || 0) + 1); fatto = true;
+      }
+    } else if (p.tipo === 'numero' && Number.isFinite(+p.valore) && p.etichetta) {
+      Object.assign(s, { tipo: 'numero', valore: +p.valore, prefisso: p.prefisso || '', suffisso: p.suffisso || '', etichetta: String(p.etichetta).slice(0, 60) }); fatto = true;
+    } else if (p.tipo === 'timeline' && Array.isArray(p.eventi) && p.eventi.length >= 2) {
+      Object.assign(s, { tipo: 'timeline', titolo: p.titolo || '', eventi: p.eventi.slice(0, 4).map((e) => ({ anno: String(e.anno), testo: String(e.testo).slice(0, 60) })) }); fatto = true;
+    } else if (p.tipo === 'mappa' && Array.isArray(p.punti) && p.punti.length && p.punti.every((x) => Number.isFinite(+x.lat) && Number.isFinite(+x.lon))) {
+      Object.assign(s, { tipo: 'mappa', zona: ['italia', 'europa', 'mondo'].includes(p.zona) ? p.zona : 'europa', punti: p.punti.slice(0, 6).map((x) => ({ nome: x.nome, lat: +x.lat, lon: +x.lon, ...(x.anno ? { anno: String(x.anno) } : {}) })), percorso: !!p.percorso }); fatto = true;
+    } else if (p.tipo === 'giornale' && p.titolo && p.testata) {
+      Object.assign(s, { tipo: 'giornale', testata: p.testata, data: p.data || '', titolo: p.titolo, sottotitolo: p.sottotitolo || '', ricostruzione: true }); fatto = true;
+    } else if (p.tipo === 'persona' && (p.nome || s.persona)) {
+      Object.assign(s, { tipo: 'citazione', testo: p.nome || s.persona, autore: p.ruolo || s.ruolo || '', virgolette: false }); fatto = true;
+    }
+    if (!fatto) Object.assign(s, { tipo: 'citazione', testo: (p.testo || s.soggetto || '').split(/\s+/).slice(0, 9).join(' '), virgolette: false });
+    conteggio[s.tipo + (s.dettaglio ? '-dettaglio' : '')] = (conteggio[s.tipo + (s.dettaglio ? '-dettaglio' : '')] || 0) + 1;
+  }
+  await log('photo_editor', 'Regia visiva: ' + Object.entries(conteggio).map(([k, n]) => `${n} ${k}`).join(', '), 'ok');
 }
 
 // ---------- AGENTE PHOTO EDITOR: Claude guarda i candidati e sceglie (o scarta tutto) ----------
@@ -304,6 +385,7 @@ Poi verifica il testo a schermo: "didascalia_ok" è true solo se la didascalia d
       ffmpeg('-i', scelta.grezzo, '-vf', "scale='min(2400,iw)':-2", '-q:v', '3', path.join(PUB, nome));
       const [w, h] = execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', path.join(PUB, nome)]).toString().trim().split(',').map(Number);
       s.src = nome;
+      s._url = scelta.videoUrl || scelta.url;
       s.layout = s.video ? 'pieno' : h > w * 0.95 ? 'ritratto' : 'pieno';
       if (scelta.fuoco && typeof scelta.fuoco.x === 'number') s.fuoco = { x: Math.min(1, Math.max(0, scelta.fuoco.x)), y: Math.min(1, Math.max(0, scelta.fuoco.y)) };
       if (scelte.length < 40) scelte.push({ url: await carica(`scelte/s${String(i + 1).padStart(3, '0')}.jpg`, scelta.mini, 'image/jpeg'), fonte: `Scena ${i + 1} · ${scelta.motivo || scelta.fonte}`.slice(0, 90) });
@@ -314,20 +396,18 @@ Poi verifica il testo a schermo: "didascalia_ok" è true solo se la didascalia d
     if (fatte % 10 === 0) await log('photo_editor', `${fatte} scene valutate su ${foto.length}`);
   });
 
-  // scene senza immagine affidabile: si riusa l'immagine giusta più vicina (stesso soggetto o scena precedente), mai una foto a caso
-  scene.forEach((s, i) => {
-    if (s.tipo !== 'foto' || s.src) return;
-    const stessaPersona = s.persona && scene.find((x) => x.src && !x._riuso && x.persona === s.persona);
-    let vicina = stessaPersona;
-    for (let d = 1; !vicina && d < scene.length; d++) vicina = [scene[i - d], scene[i + d]].find((x) => x && x.tipo === 'foto' && x.src && !x._riuso);
-    if (vicina) {
-      Object.assign(s, { src: vicina.src, layout: vicina.layout, fuoco: vicina.fuoco, movimento: vicina.movimento === 'zoom-in' ? 'pan-dx' : 'zoom-in', _riuso: true });
-      // la foto è di un'altra scena: i testi di questa scena non le appartengono (tranne il nome, se è la stessa persona)
-      delete s.didascalia; delete s.video;
-      if (!stessaPersona) { delete s.nome; delete s.ruolo; }
-    } else Object.assign(s, { tipo: 'citazione', testo: s.soggetto || s.didascalia || '', virgolette: false });
+  // scene senza immagine propria: niente riuso cieco. Una regia visiva decide per ognuna la soluzione migliore
+  // stessa foto scelta per scene vicine (o più di 2 volte): si tiene la prima, le altre vanno alla regia visiva
+  const usate = new Map(); let precedente = null;
+  scene.forEach((s) => {
+    if (s.tipo !== 'foto') { precedente = null; return; }
+    if (!s.src) { precedente = null; return; }
+    const n = (usate.get(s._url) || 0) + 1;
+    if (s._url === precedente || n > 2) { delete s.src; delete s.video; delete s.layout; delete s.fuoco; }
+    else { usate.set(s._url, n); precedente = s._url; }
   });
-  scene.forEach((s) => { delete s._cand; delete s._riuso; });
+  await regiaVisiva(v, scene);
+  scene.forEach((s) => { delete s._cand; delete s._riuso; delete s._url; });
   if (scartate.length) await log('photo_editor', `Scartate per qualità o pertinenza: ${scartate.length} scene (riuso immagini vicine)`, 'avviso');
   await finisci('photo_editor', { tipo: 'immagini', totale: foto.length, immagini: scelte });
   await log('photo_editor', `${crediti.length} immagini approvate su ${foto.length} scene`, 'ok');

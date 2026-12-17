@@ -12,6 +12,7 @@ type Props = {
   fuoco?: { x: number; y: number };
   layout?: "pieno" | "ritratto";
   video?: string;
+  dettaglio?: boolean; // particolare ingrandito di una foto già usata
 };
 
 const Didascalia: React.FC<{ testo: string; verticale: boolean }> = ({ testo, verticale }) => {
@@ -36,7 +37,7 @@ const Scheda: React.FC<{ nome: string; ruolo?: string; verticale: boolean; sx?: 
 };
 
 // Foto d'archivio con movimento lento di camera + leggera prospettiva (effetto 2.5D)
-export const Foto: React.FC<Props> = ({ src, movimento = "zoom-in", didascalia, nome, ruolo, fuoco, layout = "pieno", video }) => {
+export const Foto: React.FC<Props> = ({ src, movimento = "zoom-in", didascalia, nome, ruolo, fuoco, layout = "pieno", video, dettaglio }) => {
   const f = useCurrentFrame();
   const { durationInFrames, height, width } = useVideoConfig();
   const p = interpolate(f, [0, durationInFrames], [0, 1], { easing: ease });
@@ -83,6 +84,7 @@ export const Foto: React.FC<Props> = ({ src, movimento = "zoom-in", didascalia, 
   if (movimento === "zoom-out") { scala = 1.18 - 0.12 * p; rotY = 1.5 - 3 * p; }
   if (movimento === "pan-dx") { scala = 1.16; tx = -45 + 90 * p; rotY = 2 - 4 * p; }
   if (movimento === "pan-sx") { scala = 1.16; tx = 45 - 90 * p; rotY = -2 + 4 * p; }
+  if (dettaglio) { scala = 1.55 + 0.14 * p; tx = (movimento === "pan-dx" ? -30 + 60 * p : 0); rotY = 0; }
 
   return (
     <AbsoluteFill style={{ backgroundColor: TEMA.sfondo, perspective: 1600 }}>

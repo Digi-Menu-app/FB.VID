@@ -24,6 +24,7 @@ export type Scena = Base &
         fuoco?: { x: number; y: number }; // punto da tenere in quadro (0-1), scelto dal Photo Editor
         layout?: "pieno" | "ritratto"; // ritratto: foto verticale incorniciata su sfondo sfocato
         video?: string; // filmato (b-roll) al posto della foto ferma
+        dettaglio?: boolean; // particolare ingrandito di una foto già usata
       }
     | { tipo: "timeline"; titolo?: string; eventi: { anno: string; testo: string }[] }
     | {
