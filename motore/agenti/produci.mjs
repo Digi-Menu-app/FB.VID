@@ -601,9 +601,12 @@ async function agenteMontatore(v, scene, crediti) {
     },
   });
 
-  // anteprima leggera per l'app (sotto i 50 MB) e video completo in una release GitHub
+  await consegna(v, finale, comp.durationInFrames / fps, fotogrammi, crediti);
+}
+
+// anteprima leggera per l'app (sotto i 50 MB), video completo in una release GitHub, link salvati
+async function consegna(v, finale, secondi, fotogrammi, crediti) {
   const prev = path.join(OUT, 'anteprima.mp4');
-  const secondi = comp.durationInFrames / fps;
   const kbps = Math.max(180, Math.min(1400, Math.floor((46 * 8 * 1024) / secondi) - 64));
   const pl = path.join(OUT, 'p2');
   const vf = 'scale=854:480:flags=bicubic,hqdn3d=2:1:3:3';
@@ -621,7 +624,7 @@ async function agenteMontatore(v, scene, crediti) {
     execFileSync('gh', ['release', 'create', tag, finale, '--title', v.titolo, '--notes', `Produzione FB.VID ${VID}`, '--prerelease'], { stdio: 'inherit' });
     download = `https://github.com/${process.env.GITHUB_REPOSITORY}/releases/download/${tag}/documentario.mp4`;
   }
-  const durata = minuti(comp.durationInFrames / fps);
+  const durata = minuti(secondi);
   await finisci('montatore', { tipo: 'montaggio', video: urlPrev, poster, durata, fotogrammi, download });
   await log('montatore', `Video pronto: ${durata}`, 'ok');
 
@@ -631,6 +634,67 @@ async function agenteMontatore(v, scene, crediti) {
     output: { ...(download ? { 'Video completo HD (per YouTube)': download } : {}), ...(urlPrev ? { 'Anteprima per telefono': urlPrev } : {}) },
     metadati: { ...(cur?.metadati || v.metadati || {}), crediti_immagini: testoCrediti },
   }).eq('id', VID);
+}
+
+// ---------- MONTAGGIO IN PARALLELO: il video si divide in pezzi montati insieme su più server, poi si unisce ----------
+const PROGETTO = path.join(OUT, 'progetto');
+const framesTotali = (scene, fps = 30) => scene.reduce((a, s) => a + Math.round(s.durata * fps), 0) - 12 * (scene.length - 1);
+
+async function preparaPezzi(v, scene, quanti) {
+  await inizia('montatore');
+  sfondiContesto(scene);
+  const video = { titolo: v.titolo, scene, musiche: scegliMusiche(scene, 30) };
+  mkdirSync(PROGETTO, { recursive: true });
+  writeFileSync(path.join(PROGETTO, 'video.json'), JSON.stringify(video));
+  writeFileSync(path.join(PROGETTO, 'video-id.txt'), VID);
+  const N = framesTotali(scene);
+  await log('montatore', `Montaggio in parallelo su ${quanti} server: ${minuti(N / 30)} di video`);
+  await agente('montatore', { progresso: 5, output: { tipo: 'montaggio', live: true, progresso: 5, fase: `montaggio su ${quanti} server in parallelo` } });
+  if (process.env.GITHUB_OUTPUT) writeFileSync(process.env.GITHUB_OUTPUT, `pezzi=${quanti}\n`, { flag: 'a' });
+}
+
+async function montaPezzo(k, quanti) {
+  const video = JSON.parse(readFileSync(path.join(PROGETTO, 'video.json'), 'utf8'));
+  await caricaMateriali();
+  const serveUrl = await bundle({ entryPoint: path.join(MOTORE, 'src/index.ts') });
+  const comp = await selectComposition({ serveUrl, id: 'Documentario', inputProps: { video } });
+  const N = comp.durationInFrames, passo = Math.ceil(N / quanti);
+  const a = k * passo, b = Math.min(N - 1, (k + 1) * passo - 1);
+  mkdirSync(OUT, { recursive: true });
+  let ultimo = 0;
+  await renderMedia({
+    composition: comp, serveUrl, inputProps: { video }, codec: 'h264', crf: 20, muted: true, frameRange: [a, b],
+    outputLocation: path.join(OUT, `pezzo-${k}.mp4`),
+    onProgress: ({ progress }) => { const p = Math.round(progress * 100); if (p - ultimo >= 25) { ultimo = p; log('montatore', `Pezzo ${k + 1} di ${quanti}: ${p}%`); } },
+  });
+  await log('montatore', `Pezzo ${k + 1} di ${quanti} montato`, 'ok');
+}
+
+async function unisciPezzi(v, quanti) {
+  const video = JSON.parse(readFileSync(path.join(PROGETTO, 'video.json'), 'utf8'));
+  await caricaMateriali();
+  await agente('montatore', { progresso: 85, output: { tipo: 'montaggio', live: true, progresso: 85, fase: 'unisco i pezzi e mixo voce e musica' } });
+  const serveUrl = await bundle({ entryPoint: path.join(MOTORE, 'src/index.ts') });
+  const comp = await selectComposition({ serveUrl, id: 'Documentario', inputProps: { video } });
+  const audio = path.join(OUT, 'audio.wav');
+  await renderMedia({ composition: comp, serveUrl, inputProps: { video }, codec: 'wav', outputLocation: audio });
+  const lista = path.join(OUT, 'pezzi.txt');
+  writeFileSync(lista, Array.from({ length: quanti }, (_, k) => `file '${path.join(OUT, 'pezzi', `pezzo-${k}`, `pezzo-${k}.mp4`)}'`).join('\n'));
+  const finale = path.join(OUT, 'documentario.mp4');
+  ffmpeg('-f', 'concat', '-safe', '0', '-i', lista, '-i', audio, '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', finale);
+  const fr = Number(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-count_packets', '-show_entries', 'stream=nb_read_packets', '-of', 'csv=p=0', finale]).toString().trim().replace(/,$/, ''));
+  if (Math.abs(fr - comp.durationInFrames) > 1) throw new Error(`Unione dei pezzi non riuscita: ${fr} fotogrammi invece di ${comp.durationInFrames}`);
+  // fotogrammi di anteprima per l'app, dal video finito
+  const fotogrammi = [];
+  mkdirSync(path.join(OUT, 'fg'), { recursive: true });
+  for (let k = 0; k < 8; k++) {
+    const file = path.join(OUT, 'fg', `f${k}.jpg`);
+    ffmpeg('-ss', String(((k + 0.5) / 8) * (comp.durationInFrames / comp.fps)), '-i', finale, '-frames:v', '1', '-vf', 'scale=480:-2', '-q:v', '5', file);
+    fotogrammi.push(await carica(`fotogrammi/f${String(k).padStart(2, '0')}.jpg`, file, 'image/jpeg'));
+  }
+  await consegna(v, finale, comp.durationInFrames / comp.fps, fotogrammi, []);
+  await fase('approvazione_finale');
+  await log('montatore', 'Video pronto: tocca a te guardarlo e approvarlo', 'avviso');
 }
 
 // ---------- regia del lavoro (il Cervello di oggi: segue le fasi) ----------
@@ -680,8 +744,10 @@ async function main() {
 
     // 2) montaggio di un piano già approvato: nessun agente, nessun costo API
     if (v.fase === 'montaggio' && v.piano?.length) {
-      await caricaMateriali();
       const scene = structuredClone(v.piano);
+      const quanti = Number(process.env.PEZZI || 0);
+      if (quanti > 1) { await preparaPezzi(v, scene, quanti); return; } // i server in parallelo fanno il resto
+      await caricaMateriali();
       await agenteMontatore(v, scene, []);
       await fase('approvazione_finale');
       await log('montatore', 'Video pronto: tocca a te guardarlo e approvarlo', 'avviso');
@@ -744,4 +810,19 @@ async function main() {
   }
 }
 
-main();
+const [, , MODO, ARG1, ARG2] = process.argv;
+async function lavoroPezzi() {
+  VID = readFileSync(path.join(PROGETTO, 'video-id.txt'), 'utf8').trim();
+  const { data: v } = await sb.from('fv_video').select('*').eq('id', VID).single();
+  try {
+    if (MODO === 'pezzo') await montaPezzo(Number(ARG1), Number(ARG2));
+    else await unisciPezzi(v, Number(ARG1));
+  } catch (e) {
+    console.error(e);
+    await agente('montatore', { stato: 'errore', errore: String(e.message || e).slice(0, 400) });
+    await log('montatore', `Errore: ${String(e.message || e).slice(0, 300)}`, 'errore');
+    await fase('errore', { errore: `montatore: ${String(e.message || e).slice(0, 300)}`, metadati: { ...(v?.metadati || {}), ripresa: 'montaggio' } });
+    process.exitCode = 1;
+  }
+}
+if (MODO === 'pezzo' || MODO === 'unisci') lavoroPezzi(); else main();
