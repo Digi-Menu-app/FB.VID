@@ -1,0 +1,5 @@
+@font-face{font-family:PF;src:url(pf900.woff2);font-weight:900}
+@font-face{font-family:PFI;src:url(pf700i.woff2);font-weight:700;font-style:italic}
+@font-face{font-family:IN;src:url(in800.woff2);font-weight:800}
+@font-face{font-family:IN6;src:url(in600.woff2);font-weight:600}
+html,body{margin:0;background:#000}
