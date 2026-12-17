@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fabbrica Video</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Playfair+Display:wght@700;900&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0b0b0d; --pan:#141416; --pan2:#1b1b1e; --line:#2a2a2e; --txt:#f4efe6; --mute:#9a958c;
+    --oro:#d4a24c; --oro2:#8a6424; --ok:#5fb37a; --run:#5b9bd5; --err:#d0634e;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);font-family:Inter,system-ui,sans-serif;font-size:14px}
+  button{font:inherit;cursor:pointer}
+  input,textarea,select{font:inherit;color:var(--txt);background:var(--pan2);border:1px solid var(--line);border-radius:8px;padding:10px 12px;width:100%}
+  textarea{min-height:120px;resize:vertical;line-height:1.5}
+  .btn{background:var(--pan2);border:1px solid var(--line);color:var(--txt);padding:9px 14px;border-radius:8px}
+  .btn:hover{border-color:var(--oro2)}
+  .btn.oro{background:var(--oro);color:#1a1408;border-color:var(--oro);font-weight:600}
+  .btn.piccolo{padding:6px 10px;font-size:13px}
+  .titolo{font-family:'Playfair Display',serif;font-weight:900}
+  header{display:flex;align-items:center;gap:20px;padding:14px 24px;border-bottom:1px solid var(--line);position:sticky;top:0;background:rgba(11,11,13,.92);backdrop-filter:blur(8px);z-index:5}
+  header .logo{font-size:22px}
+  header .logo span{color:var(--oro)}
+  nav{display:flex;gap:4px}
+  nav button{background:none;border:none;color:var(--mute);padding:8px 12px;border-radius:8px}
+  nav button.on{color:var(--txt);background:var(--pan2)}
+  header .dx{margin-left:auto;display:flex;gap:10px;align-items:center;color:var(--mute);font-size:13px}
+  main{padding:24px}
+  .vuoto{color:var(--mute);padding:30px;text-align:center;border:1px dashed var(--line);border-radius:12px}
+
+  /* login */
+  #login{max-width:360px;margin:12vh auto;padding:32px;background:var(--pan);border:1px solid var(--line);border-radius:16px}
+  #login h1{margin:0 0 4px;font-size:30px}
+  #login p{color:var(--mute);margin:0 0 22px}
+  #login input{margin-bottom:10px}
+  .errore{color:var(--err);font-size:13px;min-height:18px;margin-top:8px}
+
+  /* bacheca */
+  .barra{display:flex;align-items:center;gap:12px;margin-bottom:18px}
+  .barra h2{margin:0;font-size:24px}
+  .colonne{display:grid;grid-template-columns:repeat(5,minmax(220px,1fr));gap:14px;overflow-x:auto}
+  .col{background:var(--pan);border:1px solid var(--line);border-radius:12px;padding:12px;min-height:200px}
+  .col h3{margin:0 0 10px;font-size:12px;letter-spacing:2px;text-transform:uppercase;color:var(--mute);display:flex;justify-content:space-between}
+  .card{background:var(--pan2);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:10px;cursor:pointer}
+  .card:hover{border-color:var(--oro2)}
+  .card b{display:block;margin-bottom:6px;line-height:1.3}
+  .fase{display:inline-block;font-size:11px;padding:3px 8px;border-radius:20px;background:#2a2418;color:var(--oro)}
+  .mini{display:flex;gap:3px;margin-top:10px}
+  .mini i{flex:1;height:4px;border-radius:2px;background:var(--line)}
+  .mini i.fatto{background:var(--ok)} .mini i.al_lavoro{background:var(--run)} .mini i.errore{background:var(--err)}
+
+  /* scheda */
+  #scheda{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;z-index:10}
+  #scheda .pannello{position:absolute;right:0;top:0;bottom:0;width:min(920px,100%);background:var(--bg);border-left:1px solid var(--line);overflow:auto;padding:24px}
+  .chiudi{float:right}
+  .griglia{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:18px}
+  @media(max-width:800px){.griglia{grid-template-columns:1fr}.colonne{grid-template-columns:repeat(5,80vw)}}
+  .box{background:var(--pan);border:1px solid var(--line);border-radius:12px;padding:16px}
+  .box h4{margin:0 0 12px;font-size:12px;letter-spacing:2px;text-transform:uppercase;color:var(--mute)}
+  .agente{display:grid;grid-template-columns:26px 1fr auto;gap:10px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line)}
+  .agente:last-child{border:none}
+  .agente .n{width:26px;height:26px;border-radius:13px;display:grid;place-items:center;background:var(--pan2);font-size:12px;color:var(--mute)}
+  .agente .nome{font-weight:600}
+  .agente .barra2{height:4px;background:var(--line);border-radius:2px;margin-top:6px;overflow:hidden}
+  .agente .barra2 div{height:100%;background:var(--run);transition:width .4s}
+  .stato{font-size:11px;padding:3px 8px;border-radius:20px;background:var(--pan2);color:var(--mute)}
+  .stato.al_lavoro{background:#16263a;color:var(--run)} .stato.fatto{background:#16301f;color:var(--ok)} .stato.errore{background:#3a1a14;color:var(--err)}
+  .agente.al_lavoro .n{background:var(--run);color:#fff;animation:pulsa 1.4s infinite}
+  .agente.fatto .n{background:var(--ok);color:#0b1a10}
+  .agente.errore .n{background:var(--err);color:#fff}
+  @keyframes pulsa{50%{box-shadow:0 0 0 6px rgba(91,155,213,.15)}}
+  .registro{max-height:340px;overflow:auto;font-family:ui-monospace,Menlo,monospace;font-size:12px;line-height:1.6}
+  .registro div{padding:2px 0;border-bottom:1px solid #1d1d20}
+  .registro .t{color:var(--mute)} .registro .ok{color:var(--ok)} .registro .avviso{color:var(--oro)} .registro .errore{color:var(--err)}
+  .azioni{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+  .avviso-box{background:#2a2418;border:1px solid var(--oro2);color:var(--oro);padding:12px 14px;border-radius:10px;margin-top:14px}
+  label{display:block;font-size:12px;color:var(--mute);margin:12px 0 6px}
+  .riga{display:flex;gap:10px}
+  .idea{display:flex;gap:14px;align-items:flex-start;background:var(--pan);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:10px}
+  .idea div{flex:1}
+  .idea p{margin:6px 0 0;color:var(--mute)}
+  pre.json{background:var(--pan2);padding:12px;border-radius:8px;overflow:auto}
+  .nascosto{display:none!important}
+</style>
+</head>
+<body>
+
+<div id="login" class="nascosto">
+  <h1 class="titolo">Fabbrica <span style="color:var(--oro)">Video</span></h1>
+  <p>Accedi per entrare nella produzione.</p>
+  <input id="email" type="email" placeholder="Email" autocomplete="username">
+  <input id="password" type="password" placeholder="Password" autocomplete="current-password">
+  <button class="btn oro" style="width:100%" id="entra">Entra</button>
+  <div class="errore" id="erroreLogin"></div>
+</div>
+
+<div id="app" class="nascosto">
+  <header>
+    <div class="logo titolo">Fabbrica <span>Video</span></div>
+    <nav>
+      <button data-vista="bacheca" class="on">Produzioni</button>
+      <button data-vista="idee">Idee</button>
+      <button data-vista="impostazioni">Impostazioni</button>
+    </nav>
+    <div class="dx"><span id="chi"></span><button class="btn piccolo" id="esci">Esci</button></div>
+  </header>
+  <main>
+    <section id="v-bacheca">
+      <div class="barra"><h2 class="titolo">Produzioni</h2><button class="btn oro" id="nuovo">+ Nuovo video</button></div>
+      <div class="colonne" id="colonne"></div>
+    </section>
+    <section id="v-idee" class="nascosto">
+      <div class="barra"><h2 class="titolo">Idee</h2><button class="btn oro" id="nuovaIdea">+ Nuova idea</button></div>
+      <div id="listaIdee"></div>
+    </section>
+    <section id="v-impostazioni" class="nascosto">
+      <div class="barra"><h2 class="titolo">Impostazioni</h2></div>
+      <div id="listaImpostazioni"></div>
+      <div class="avviso-box">Le chiavi segrete (ElevenLabs, Pexels, Claude) non si inseriscono qui: vanno nei Secrets di GitHub e di Supabase.</div>
+    </section>
+  </main>
+</div>
+
+<div id="scheda"><div class="pannello" id="pannello"></div></div>
+
+<script type="module">
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+
+// Chiave pubblicabile: è fatta per stare nel browser. I dati sono protetti dalle regole RLS.
+const sb = createClient('https://pwtevmagvvasteqtdpce.supabase.co', 'sb_publishable_9nwywHtWMOLkIrtCBafv-Q_IQJ28WbN');
+
+const AGENTI = { ricercatore:'Ricercatore', sceneggiatore:'Sceneggiatore', regista:'Regista', voce:'Voce', archivista:'Archivista', montatore:'Montatore', controllo:'Controllo qualità' };
+const FASI = {
+  idea:'Idea', ricerca:'Ricerca', copione:'Copione', approvazione_copione:'Copione da approvare', scene:'Scene', voce:'Voce',
+  immagini:'Immagini', montaggio:'Montaggio', controllo:'Controllo', approvazione_finale:'Video da approvare',
+  pronto:'Pronto', pubblicato:'Pubblicato', errore:'Errore'
+};
+const COLONNE = [
+  { nome:'Idee', fasi:['idea'] },
+  { nome:'In lavorazione', fasi:['ricerca','copione','scene','voce','immagini','montaggio','controllo'] },
+  { nome:'Tocca a te', fasi:['approvazione_copione','approvazione_finale','errore'] },
+  { nome:'Pronti', fasi:['pronto'] },
+  { nome:'Pubblicati', fasi:['pubblicato'] },
+];
+
+let video = [], lavori = [], aperto = null;
+const $ = (s) => document.querySelector(s);
+const esc = (t) => String(t ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ora = (d) => new Date(d).toLocaleTimeString('it-IT', { hour:'2-digit', minute:'2-digit', second:'2-digit' });
+
+// ---------- accesso ----------
+async function avvio() {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) { $('#login').classList.remove('nascosto'); $('#app').classList.add('nascosto'); return; }
+  $('#login').classList.add('nascosto'); $('#app').classList.remove('nascosto');
+  $('#chi').textContent = session.user.email;
+  await caricaTutto();
+  ascolta();
+}
+$('#entra').onclick = async () => {
+  $('#erroreLogin').textContent = '';
+  const { error } = await sb.auth.signInWithPassword({ email: $('#email').value.trim(), password: $('#password').value });
+  if (error) { $('#erroreLogin').textContent = 'Email o password non corrette.'; return; }
+  avvio();
+};
+$('#password').addEventListener('keydown', e => { if (e.key === 'Enter') $('#entra').click(); });
+$('#esci').onclick = async () => { await sb.auth.signOut(); location.reload(); };
+
+// ---------- navigazione ----------
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => {
+  document.querySelectorAll('nav button').forEach(x => x.classList.toggle('on', x === b));
+  ['bacheca','idee','impostazioni'].forEach(v => $('#v-' + v).classList.toggle('nascosto', v !== b.dataset.vista));
+  if (b.dataset.vista === 'idee') caricaIdee();
+  if (b.dataset.vista === 'impostazioni') caricaImpostazioni();
+});
+
+// ---------- dati ----------
+async function caricaTutto() {
+  const [v, l] = await Promise.all([
+    sb.from('fv_video').select('*').order('creato_il', { ascending:false }),
+    sb.from('fv_agente_lavoro').select('*').order('ordine'),
+  ]);
+  if (v.error) { $('#colonne').innerHTML = `<div class="vuoto">Accesso non autorizzato a questi dati.</div>`; return; }
+  video = v.data; lavori = l.data || [];
+  disegnaBacheca();
+}
+
+function disegnaBacheca() {
+  $('#colonne').innerHTML = COLONNE.map(c => {
+    const lista = video.filter(x => c.fasi.includes(x.fase));
+    return `<div class="col"><h3>${c.nome}<span>${lista.length}</span></h3>${
+      lista.map(x => {
+        const ag = lavori.filter(l => l.video_id === x.id);
+        return `<div class="card" data-id="${x.id}"><b>${esc(x.titolo)}</b><span class="fase">${FASI[x.fase]}</span>
+          <div class="mini">${ag.map(a => `<i class="${a.stato}" title="${AGENTI[a.agente]}"></i>`).join('')}</div></div>`;
+      }).join('') || '<div style="color:var(--mute);font-size:13px">Vuoto</div>'
+    }</div>`;
+  }).join('');
+  document.querySelectorAll('.card').forEach(c => c.onclick = () => apriScheda(c.dataset.id));
+}
+
+$('#nuovo').onclick = async () => {
+  const titolo = prompt('Titolo del video (es. "La storia di Ferrero")');
+  if (!titolo) return;
+  const argomento = prompt('Argomento / azienda o persona (facoltativo)') || null;
+  const { data, error } = await sb.from('fv_video').insert({ titolo, argomento }).select().single();
+  if (error) return alert('Errore: ' + error.message);
+  await caricaTutto(); apriScheda(data.id);
+};
+
+// ---------- scheda video ----------
+async function apriScheda(id) {
+  aperto = id;
+  $('#scheda').style.display = 'block';
+  await disegnaScheda();
+}
+$('#scheda').onclick = (e) => { if (e.target.id === 'scheda') chiudiScheda(); };
+function chiudiScheda() { aperto = null; $('#scheda').style.display = 'none'; }
+
+async function disegnaScheda() {
+  const v = video.find(x => x.id === aperto); if (!v) return;
+  const ag = lavori.filter(l => l.video_id === v.id).sort((a, b) => a.ordine - b.ordine);
+  const { data: reg } = await sb.from('fv_registro').select('*').eq('video_id', v.id).order('creato_il', { ascending:false }).limit(200);
+
+  let azioni = '';
+  if (v.fase === 'idea') azioni = `<button class="btn oro" data-fase="ricerca">Avvia produzione</button>`;
+  if (v.fase === 'approvazione_copione') azioni = `<button class="btn oro" data-fase="scene">Approva copione e continua</button><button class="btn" data-fase="copione">Rifai il copione</button>`;
+  if (v.fase === 'approvazione_finale') azioni = `<button class="btn oro" data-fase="pronto">Approva il video</button><button class="btn" data-fase="montaggio">Rimonta</button>`;
+  if (v.fase === 'pronto') azioni = `<button class="btn oro" data-fase="pubblicato">Segna come pubblicato</button>`;
+  if (v.fase === 'errore') azioni = `<button class="btn oro" data-fase="ricerca">Riprova da capo</button>`;
+
+  const out = v.output || {};
+  const file = Object.entries(out).map(([k, u]) => `<a class="btn piccolo" href="${esc(u)}" target="_blank" rel="noopener">${esc(k)}</a>`).join(' ');
+
+  $('#pannello').innerHTML = `
+    <button class="btn piccolo chiudi" id="chiudi">Chiudi</button>
+    <div class="titolo" style="font-size:28px">${esc(v.titolo)}</div>
+    <div style="margin-top:8px"><span class="fase">${FASI[v.fase]}</span> <span style="color:var(--mute);font-size:12px;margin-left:8px">${esc(v.argomento || '')}</span></div>
+    ${v.errore ? `<div class="avviso-box" style="color:var(--err);border-color:var(--err);background:#2a1512">${esc(v.errore)}</div>` : ''}
+    <div class="azioni">${azioni}<button class="btn piccolo" id="elimina" style="margin-left:auto">Elimina</button></div>
+    <div class="griglia">
+      <div class="box"><h4>Agenti</h4>${ag.map(a => `
+        <div class="agente ${a.stato}">
+          <div class="n">${a.stato === 'fatto' ? '✓' : a.ordine}</div>
+          <div><div class="nome">${AGENTI[a.agente]}</div>${a.stato === 'al_lavoro' ? `<div class="barra2"><div style="width:${a.progresso}%"></div></div>` : ''}${a.errore ? `<div style="color:var(--err);font-size:12px;margin-top:4px">${esc(a.errore)}</div>` : ''}</div>
+          <span class="stato ${a.stato}">${{ in_attesa:'in attesa', al_lavoro:`al lavoro ${a.progresso}%`, fatto:'fatto', errore:'errore' }[a.stato]}</span>
+        </div>`).join('')}</div>
+      <div class="box"><h4>Registro in diretta</h4><div class="registro">${
+        (reg || []).map(r => `<div><span class="t">${ora(r.creato_il)}</span> <b>${esc(AGENTI[r.agente] || r.agente || '')}</b> <span class="${r.livello}">${esc(r.messaggio)}</span></div>`).join('') || '<div style="color:var(--mute)">Nessuna attività ancora.</div>'
+      }</div></div>
+    </div>
+    <div class="box" style="margin-top:18px"><h4>Copione</h4>
+      <textarea id="copione" placeholder="Il copione arriverà dallo Sceneggiatore…" style="min-height:220px">${esc(v.copione || '')}</textarea>
+      <label>La tua frase personale (rende il video autentico)</label>
+      <textarea id="frase" style="min-height:70px" placeholder="Un tuo commento, un'opinione o un ricordo legato alla storia">${esc(v.frase_sule || '')}</textarea>
+      <div class="azioni"><button class="btn" id="salva">Salva</button></div>
+    </div>
+    ${file ? `<div class="box" style="margin-top:18px"><h4>File pronti</h4>${file}</div>` : ''}
+    ${v.metadati ? `<div class="box" style="margin-top:18px"><h4>Titolo, descrizione e tag</h4><pre class="json">${esc(JSON.stringify(v.metadati, null, 2))}</pre></div>` : ''}
+  `;
+  $('#chiudi').onclick = chiudiScheda;
+  $('#salva').onclick = async () => {
+    const { error } = await sb.from('fv_video').update({ copione: $('#copione').value, frase_sule: $('#frase').value }).eq('id', v.id);
+    $('#salva').textContent = error ? 'Errore' : 'Salvato ✓'; setTimeout(() => $('#salva') && ($('#salva').textContent = 'Salva'), 1500);
+  };
+  $('#elimina').onclick = async () => {
+    if (!confirm('Eliminare definitivamente questo video, i suoi agenti e il registro?')) return;
+    await sb.from('fv_video').delete().eq('id', v.id); chiudiScheda(); caricaTutto();
+  };
+  document.querySelectorAll('[data-fase]').forEach(b => b.onclick = async () => {
+    if (b.dataset.fase === 'scene') await sb.from('fv_video').update({ copione: $('#copione').value, frase_sule: $('#frase').value }).eq('id', v.id);
+    await sb.from('fv_video').update({ fase: b.dataset.fase, errore: null }).eq('id', v.id);
+  });
+}
+
+// ---------- tempo reale ----------
+function ascolta() {
+  sb.channel('fabbrica')
+    .on('postgres_changes', { event:'*', schema:'public', table:'fv_video' }, async () => { await caricaTutto(); if (aperto) disegnaScheda(); })
+    .on('postgres_changes', { event:'*', schema:'public', table:'fv_agente_lavoro' }, (p) => {
+      const n = p.new; const i = lavori.findIndex(l => l.id === n.id);
+      if (i >= 0) lavori[i] = n; else lavori.push(n);
+      disegnaBacheca(); if (aperto === n.video_id) disegnaScheda();
+    })
+    .on('postgres_changes', { event:'INSERT', schema:'public', table:'fv_registro' }, (p) => { if (aperto === p.new.video_id) disegnaScheda(); })
+    .subscribe();
+}
+
+// ---------- idee ----------
+async function caricaIdee() {
+  const { data } = await sb.from('fv_idee').select('*').neq('stato', 'scartata').order('creato_il', { ascending:false });
+  $('#listaIdee').innerHTML = (data || []).map(i => `
+    <div class="idea"><div><b>${esc(i.titolo)}</b>${i.descrizione ? `<p>${esc(i.descrizione)}</p>` : ''}</div>
+      ${i.stato === 'proposta' ? `<button class="btn oro piccolo" data-ok="${i.id}">Produci</button><button class="btn piccolo" data-no="${i.id}">Scarta</button>` : '<span class="fase">In produzione</span>'}
+    </div>`).join('') || '<div class="vuoto">Nessuna idea. Il Ricercatore le proporrà qui; intanto puoi aggiungerle tu.</div>';
+  document.querySelectorAll('[data-ok]').forEach(b => b.onclick = async () => {
+    const idea = data.find(x => x.id === b.dataset.ok);
+    const { data: v } = await sb.from('fv_video').insert({ titolo: idea.titolo, argomento: idea.descrizione }).select().single();
+    await sb.from('fv_idee').update({ stato:'approvata', video_id: v.id }).eq('id', idea.id);
+    caricaIdee(); caricaTutto();
+  });
+  document.querySelectorAll('[data-no]').forEach(b => b.onclick = async () => { await sb.from('fv_idee').update({ stato:'scartata' }).eq('id', b.dataset.no); caricaIdee(); });
+}
+$('#nuovaIdea').onclick = async () => {
+  const titolo = prompt('Storia da raccontare'); if (!titolo) return;
+  const descrizione = prompt('Perché è interessante (facoltativo)') || null;
+  await sb.from('fv_idee').insert({ titolo, descrizione }); caricaIdee();
+};
+
+// ---------- impostazioni ----------
+async function caricaImpostazioni() {
+  const { data } = await sb.from('fv_impostazioni').select('*').order('chiave');
+  $('#listaImpostazioni').innerHTML = (data || []).map(s => `
+    <div class="box" style="margin-bottom:14px"><h4>${esc(s.chiave)}</h4>
+      <textarea data-k="${esc(s.chiave)}" style="min-height:90px;font-family:ui-monospace,monospace">${esc(JSON.stringify(s.valore, null, 2))}</textarea>
+      <div class="azioni"><button class="btn piccolo" data-salva="${esc(s.chiave)}">Salva</button></div></div>`).join('');
+  document.querySelectorAll('[data-salva]').forEach(b => b.onclick = async () => {
+    try {
+      const valore = JSON.parse(document.querySelector(`[data-k="${b.dataset.salva}"]`).value);
+      const { error } = await sb.from('fv_impostazioni').update({ valore }).eq('chiave', b.dataset.salva);
+      b.textContent = error ? 'Errore' : 'Salvato ✓';
+    } catch { b.textContent = 'Formato non valido'; }
+    setTimeout(() => b.textContent = 'Salva', 1500);
+  });
+}
+
+avvio();
+</script>
+</body>
+</html>
