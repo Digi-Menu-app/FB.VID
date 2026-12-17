@@ -451,3 +451,4 @@ body.mobile .login input{font-size:16px;padding:13px 14px}
 
 @media (prefers-reduced-motion:reduce){#pagina.mentra *,.mluce,.md-ag,.md-tot{animation:none!important;transition:none!important}}
 .mapp .ufficio-wrap>div,.mapp .palco{min-width:0}
+.feed .avviso,.feed .errore,.feed .ok{background:none;border:0;padding:0;border-radius:0;font-size:inherit}

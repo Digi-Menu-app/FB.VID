@@ -1,5 +1,5 @@
 import React from "react";
-import { AbsoluteFill, Img, interpolate, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
+import { AbsoluteFill, Img, OffthreadVideo, interpolate, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
 import { TEMA } from "../tema";
 import { ImgRiempi, ease, useEntrata } from "./comuni";
 
@@ -11,6 +11,7 @@ type Props = {
   ruolo?: string;
   fuoco?: { x: number; y: number };
   layout?: "pieno" | "ritratto";
+  video?: string;
 };
 
 const Didascalia: React.FC<{ testo: string; verticale: boolean }> = ({ testo, verticale }) => {
@@ -35,7 +36,7 @@ const Scheda: React.FC<{ nome: string; ruolo?: string; verticale: boolean; sx?: 
 };
 
 // Foto d'archivio con movimento lento di camera + leggera prospettiva (effetto 2.5D)
-export const Foto: React.FC<Props> = ({ src, movimento = "zoom-in", didascalia, nome, ruolo, fuoco, layout = "pieno" }) => {
+export const Foto: React.FC<Props> = ({ src, movimento = "zoom-in", didascalia, nome, ruolo, fuoco, layout = "pieno", video }) => {
   const f = useCurrentFrame();
   const { durationInFrames, height, width } = useVideoConfig();
   const p = interpolate(f, [0, durationInFrames], [0, 1], { easing: ease });
@@ -43,6 +44,21 @@ export const Foto: React.FC<Props> = ({ src, movimento = "zoom-in", didascalia, 
   const pos = fuoco ? `${Math.round(fuoco.x * 100)}% ${Math.round(fuoco.y * 100)}%` : "50% 40%";
 
   // Ritratto: foto verticale incorniciata a destra, sfondo sfocato, scheda nome a sinistra
+  // Filmato vero: si muove da solo, la camera aggiunge solo una spinta lentissima
+  if (video) {
+    return (
+      <AbsoluteFill style={{ backgroundColor: TEMA.sfondo }}>
+        <AbsoluteFill style={{ transform: `scale(${1.03 + 0.04 * p})`, transformOrigin: pos }}>
+          <OffthreadVideo src={staticFile(video)} muted style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: pos }} />
+        </AbsoluteFill>
+        <AbsoluteFill style={{ background: "linear-gradient(180deg, rgba(20,14,6,0.12), rgba(10,8,5,0.5))", mixBlendMode: "multiply" }} />
+        {nome && <AbsoluteFill style={{ background: "linear-gradient(0deg, rgba(0,0,0,0.6) 0%, rgba(0,0,0,0) 45%)" }} />}
+        {didascalia && <Didascalia testo={didascalia} verticale={verticale} />}
+        {nome && <Scheda nome={nome} ruolo={ruolo} verticale={verticale} />}
+      </AbsoluteFill>
+    );
+  }
+
   if (layout === "ritratto" && !verticale) {
     const z = 1.02 + 0.06 * p;
     const entra = useEntrata(0, 26);

@@ -1,5 +1,5 @@
-import { Sala } from './sala.js?v=8';
-import { vistaOutput, DEMO } from './banco.js?v=8';
+import { Sala } from './sala.js?v=9';
+import { vistaOutput, DEMO } from './banco.js?v=9';
 
 // Chiave pubblicabile: fatta per stare nel browser. I dati sono protetti dalle regole RLS del database.
 const URL_SB = 'https://pwtevmagvvasteqtdpce.supabase.co';
@@ -707,7 +707,7 @@ async function apriVideo(id) {
     pronto: '<button class="btn oro" data-fase="pubblicato">Segna come pubblicato</button>',
     errore: '<button class="btn oro" data-fase="ricerca">Riprova da capo</button>',
   }[v.fase] || '';
-  const file = Object.entries(v.output || {}).map(([k, u]) => `<a class="btn sm" href="${esc(u)}" target="_blank" rel="noopener">${esc(k)}</a>`).join(' ');
+  const file = Object.entries(conUrl(v.output) || {}).filter(([, u]) => u).map(([k, u]) => `<a class="btn sm" href="${esc(u)}" target="_blank" rel="noopener">${esc(k)}</a>`).join(' ');
   const scritto = $('#copione', c)?.value;
   c.innerHTML = `
     <button class="btn sm chiudi" id="chiudiC">Chiudi</button>

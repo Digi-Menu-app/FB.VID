@@ -75,7 +75,7 @@ export const Capitolo: React.FC<{ numero: number; titolo: string }> = ({ numero,
   );
 };
 
-export const Citazione: React.FC<{ testo: string; autore?: string }> = ({ testo, autore }) => {
+export const Citazione: React.FC<{ testo: string; autore?: string; virgolette?: boolean }> = ({ testo, autore, virgolette: conVirgolette = true }) => {
   const f = useCurrentFrame();
   const { width, height } = useVideoConfig();
   const verticale = height > width;
@@ -86,7 +86,7 @@ export const Citazione: React.FC<{ testo: string; autore?: string }> = ({ testo,
     <AbsoluteFill>
       <Fondo />
       <AbsoluteFill style={{ justifyContent: "center", alignItems: "center", padding: verticale ? 80 : 240 }}>
-        <div style={{ fontFamily: TEMA.fontTitolo, fontSize: verticale ? 260 : 220, color: TEMA.accento, lineHeight: 0.6, opacity: virgolette, transform: `translateY(${(1 - virgolette) * 20}px)` }}>“</div>
+        <div style={{ fontFamily: TEMA.fontTitolo, fontSize: verticale ? 260 : 220, color: TEMA.accento, lineHeight: 0.6, opacity: conVirgolette ? virgolette : 0, transform: `translateY(${(1 - virgolette) * 20}px)` }}>“</div>
         <div style={{ fontFamily: TEMA.fontTitolo, fontStyle: "italic", fontWeight: 700, fontSize: verticale ? 70 : 68, lineHeight: 1.3, color: TEMA.testo, textAlign: "center", marginTop: 30 }}>
           <span>{testo.slice(0, caratteri)}</span>
           <span style={{ opacity: 0 }}>{testo.slice(caratteri)}</span>

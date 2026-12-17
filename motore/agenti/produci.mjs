@@ -9,6 +9,7 @@ import { createClient } from '@supabase/supabase-js';
 import { bundle } from '@remotion/bundler';
 import { renderMedia, renderStill, selectComposition } from '@remotion/renderer';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, statSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -56,27 +57,49 @@ async function agenteVoce(v, scene) {
   const conVoce = scene.filter((s) => s.voce?.trim());
   await log('voce', `Registro ${conVoce.length} parti di narrazione`);
   const trascrizione = [];
-  let fatto = 0, totale = 0;
+  let fatto = 0, totale = 0, riusate = 0, nuove = 0;
+  const KEY = need('ELEVENLABS_API_KEY');
+  const storico = await storicoElevenLabs(KEY, voiceId);
   for (const [i, s] of scene.entries()) {
     if (!s.voce?.trim()) continue;
-    const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}/with-timestamps?output_format=mp3_44100_128`, {
-      method: 'POST',
-      headers: { 'xi-api-key': need('ELEVENLABS_API_KEY'), 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text: s.voce, model_id: 'eleven_multilingual_v2', voice_settings: { stability: 0.5, similarity_boost: 0.8, style: 0.15, use_speaker_boost: true } }),
-    });
-    if (!r.ok) throw new Error(`ElevenLabs ${r.status}: ${(await r.text()).slice(0, 200)}`);
-    const j = await r.json();
     const nome = `voce/s${String(i + 1).padStart(2, '0')}.mp3`;
     const file = path.join(PUB, nome);
-    writeFileSync(file, Buffer.from(j.audio_base64, 'base64'));
-    // parole con il loro istante di inizio (per i sottotitoli parola per parola)
-    const al = j.alignment || j.normalized_alignment;
-    const parole = []; let w = '', t0 = null;
-    al.characters.forEach((ch, k) => {
-      if (/\s/.test(ch)) { if (w) parole.push({ w, t: +t0.toFixed(3) }); w = ''; t0 = null; }
-      else { if (t0 === null) t0 = al.character_start_times_seconds[k]; w += ch; }
-    });
-    if (w) parole.push({ w, t: +t0.toFixed(3) });
+    const chiave = createHash('sha1').update(voiceId + '|' + s.voce.trim()).digest('hex').slice(0, 20);
+    let parole = null;
+    // 1) memoria di FB.VID: stessa frase, stessa voce → si riusa senza spendere
+    const mem = await sb.storage.from('anteprime').download(`voce-cache/${chiave}.json`);
+    if (!mem.error) {
+      const aud = await sb.storage.from('anteprime').download(`voce-cache/${chiave}.mp3`);
+      if (!aud.error) { writeFileSync(file, Buffer.from(await aud.data.arrayBuffer())); parole = JSON.parse(await mem.data.text()); riusate++; }
+    }
+    // 2) cronologia di ElevenLabs: frase già registrata in passato → si scarica gratis
+    if (!parole && storico.has(s.voce.trim())) {
+      const r = await fetch(`https://api.elevenlabs.io/v1/history/${storico.get(s.voce.trim())}/audio`, { headers: { 'xi-api-key': KEY } });
+      if (r.ok) { writeFileSync(file, Buffer.from(await r.arrayBuffer())); parole = paroleStimate(s.voce, durataAudio(file)); riusate++; }
+    }
+    // 3) registrazione nuova
+    if (!parole) {
+      const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voiceId}/with-timestamps?output_format=mp3_44100_128`, {
+        method: 'POST',
+        headers: { 'xi-api-key': KEY, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: s.voce, model_id: 'eleven_multilingual_v2', voice_settings: { stability: 0.5, similarity_boost: 0.8, style: 0.15, use_speaker_boost: true } }),
+      });
+      if (!r.ok) throw new Error(`ElevenLabs ${r.status}: ${(await r.text()).slice(0, 200)}`);
+      const j = await r.json();
+      writeFileSync(file, Buffer.from(j.audio_base64, 'base64'));
+      // parole con il loro istante di inizio (per i sottotitoli parola per parola)
+      const al = j.alignment || j.normalized_alignment;
+      parole = []; let w = '', t0 = null;
+      al.characters.forEach((ch, k) => {
+        if (/\s/.test(ch)) { if (w) parole.push({ w, t: +t0.toFixed(3) }); w = ''; t0 = null; }
+        else { if (t0 === null) t0 = al.character_start_times_seconds[k]; w += ch; }
+      });
+      if (w) parole.push({ w, t: +t0.toFixed(3) });
+      nuove++;
+    }
+    // salva in memoria per le prossime rimonte
+    await sb.storage.from('anteprime').upload(`voce-cache/${chiave}.mp3`, readFileSync(file), { contentType: 'audio/mpeg', upsert: true });
+    await sb.storage.from('anteprime').upload(`voce-cache/${chiave}.json`, JSON.stringify(parole), { contentType: 'application/json', upsert: true });
     const dur = durataAudio(file);
     totale += dur;
     s.audio = nome;
@@ -96,7 +119,35 @@ async function agenteVoce(v, scene) {
   ffmpeg('-f', 'concat', '-safe', '0', '-i', lista, '-c', 'copy', anteprima);
   const url = await carica('voce/anteprima.mp3', anteprima, 'audio/mpeg');
   await finisci('voce', { tipo: 'audio', url, voce: 'Narratore', durata: minuti(totale), trascrizione: scene.filter((s) => s.voce).map((s) => s.voce) });
-  await log('voce', `Voce pronta: ${minuti(totale)}`, 'ok');
+  await log('voce', `Voce pronta: ${minuti(totale)} (${riusate} parti riusate senza costi, ${nuove} registrate ora)`, 'ok');
+}
+
+// frasi già registrate su ElevenLabs con questa voce (testo → id)
+async function storicoElevenLabs(key, voiceId) {
+  const m = new Map();
+  try {
+    let dopo = null;
+    for (let p = 0; p < 10; p++) {
+      const u = new URL('https://api.elevenlabs.io/v1/history');
+      u.searchParams.set('page_size', '1000'); u.searchParams.set('voice_id', voiceId);
+      if (dopo) u.searchParams.set('start_after_history_item_id', dopo);
+      const r = await fetch(u, { headers: { 'xi-api-key': key } });
+      if (!r.ok) break;
+      const j = await r.json();
+      for (const x of j.history || []) if (x.text && !m.has(x.text.trim())) m.set(x.text.trim(), x.history_item_id);
+      if (!j.has_more) break;
+      dopo = j.last_history_item_id;
+    }
+  } catch { /* senza cronologia si registra normalmente */ }
+  return m;
+}
+
+// tempi delle parole stimati sulla durata (per audio ripresi dalla cronologia, frasi brevi)
+function paroleStimate(testo, dur) {
+  const ws = testo.trim().split(/\s+/), pesi = ws.map((w) => w.length + 2), tot = pesi.reduce((a, b) => a + b, 0);
+  const parlato = Math.max(0.3, dur - 0.35);
+  let t = 0.12;
+  return ws.map((w, k) => { const o = { w, t: +t.toFixed(3) }; t += (pesi[k] / tot) * parlato; return o; });
 }
 
 // ---------- AGENTE ARCHIVISTA 2.0: ritratti veri da Wikidata, candidati da Wikimedia Commons e Pixabay ----------
@@ -156,6 +207,17 @@ async function cercaPixabay(q, quanti = 3) {
   return ((await r.json()).hits || []).slice(0, quanti).map((h) => ({ url: h.largeImageURL, w: h.imageWidth, h: h.imageHeight, titolo: h.tags, descrizione: `Pixabay, tag: ${h.tags}`, fonte: 'Pixabay', autore: h.user, licenza: 'Pixabay Content License', pagina: h.pageURL }));
 }
 
+async function cercaPixabayVideo(q, quanti = 2) {
+  const u = new URL('https://pixabay.com/api/videos/');
+  Object.entries({ key: need('PIXABAY_API_KEY'), q: q.slice(0, 99), per_page: '6', safesearch: 'true' }).forEach(([k, v]) => u.searchParams.set(k, v));
+  const r = await fetch(u);
+  if (!r.ok) return [];
+  return ((await r.json()).hits || []).filter((h) => h.duration >= 6).slice(0, quanti).map((h) => {
+    const f = h.videos?.large?.url && h.videos.large.width >= 1920 ? h.videos.large : h.videos?.medium;
+    return f?.url && { url: f.thumbnail || h.videos?.medium?.thumbnail, videoUrl: f.url, durataVideo: h.duration, w: f.width, h: f.height, titolo: h.tags, descrizione: `FILMATO Pixabay (${h.duration} s), tag: ${h.tags}`, fonte: 'Pixabay video', autore: h.user, licenza: 'Pixabay Content License', pagina: h.pageURL };
+  }).filter((x) => x && x.url);
+}
+
 const conLimite = async (lista, n, fn) => { const q = [...lista.entries()]; await Promise.all(Array.from({ length: n }, async () => { while (q.length) { const [i, x] = q.shift(); await fn(x, i); } })); };
 
 async function agenteArchivista(v, scene) {
@@ -169,8 +231,9 @@ async function agenteArchivista(v, scene) {
     let cand = [];
     if (s.persona) cand.push(...(await ritrattoWikidata(s.persona)));
     for (const q of cerca.slice(0, 3)) { cand.push(...(await cercaCommons(q, 3))); if (cand.length >= 8) break; }
-    if (cand.length < 5) for (const q of cerca.slice(0, 2)) cand.push(...(await cercaPixabay(q, 2)));
-    const visti = new Set(); cand = cand.filter((c) => !visti.has(c.url) && visti.add(c.url)).slice(0, 6);
+    for (const q of cerca.slice(0, 2)) cand.push(...(await cercaPixabay(q, 2)));
+    if (!s.persona) for (const q of cerca.slice(0, 2)) { cand.push(...(await cercaPixabayVideo(q, 2))); }
+    const visti = new Set(); cand = cand.filter((c) => !visti.has(c.url) && visti.add(c.url)).slice(0, 8);
     s._cand = [];
     for (const [k, c] of cand.entries()) {
       try {
@@ -207,25 +270,41 @@ async function agentePhotoEditor(v, scene) {
       const content = [{ type: 'text', text: `Scena ${i + 1} di un documentario su “${v.titolo}”.
 Il narratore dice: «${s.voce || ''}»
 Cosa deve mostrare l'immagine: ${s.soggetto || s.cerca}${s.persona ? `\nPersona: ${s.persona} (deve essere proprio lei/lui)` : ''}${s.didascalia ? `\nDidascalia a schermo: ${s.didascalia}` : ''}
-Ecco ${cand.length} candidati. Sii severo come un photo editor di un documentario professionale: scegli SOLO un'immagine che mostra davvero questo soggetto (persona, luogo, prodotto, epoca giusti) e che sia di buona qualità visiva. Se nessuna è giusta, rispondi null: è meglio nessuna immagine che una sbagliata.` }];
+Ecco ${cand.length} candidati (alcuni sono FILMATI: vedi il fotogramma). Sii severo come un photo editor di un documentario professionale: scegli SOLO un'immagine che mostra davvero questo soggetto (persona, luogo, prodotto, epoca giusti) e che sia di buona qualità visiva. Una cosa simile ma diversa è sbagliata (un vigneto NON è un noccioleto, una via qualsiasi NON è una persona, una fabbrica generica NON è lo stabilimento Ferrero). Se nessuna è giusta, rispondi null: è meglio nessuna immagine che una sbagliata. A parità di pertinenza preferisci un FILMATO: dà movimento al documentario.
+Poi verifica il testo a schermo: "didascalia_ok" è true solo se la didascalia descrive esattamente ciò che si vede nell'immagine scelta; "nome_ok" è true solo se la persona indicata è davvero quella ritratta.` }];
       cand.forEach((c, k) => {
         content.push({ type: 'text', text: `Candidato ${k}: ${c.fonte} — “${c.titolo}”. ${c.descrizione || ''}` });
         content.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: readFileSync(c.mini).toString('base64') } });
       });
-      content.push({ type: 'text', text: 'Rispondi SOLO con ```json {"scelta": numero o null, "qualita": 1-10, "fuoco": {"x": 0-1, "y": 0-1}, "motivo": "breve"}. "fuoco" è il punto più importante da tenere in quadro (per esempio il volto).' });
+      content.push({ type: 'text', text: 'Rispondi SOLO con ```json {"scelta": numero o null, "qualita": 1-10, "fuoco": {"x": 0-1, "y": 0-1}, "didascalia_ok": true/false, "nome_ok": true/false, "motivo": "breve"}. "fuoco" è il punto più importante da tenere in quadro (per esempio il volto).' });
       try {
         const j = estraiJSON(await chiedi({ model: MODELLI.lavora, max_tokens: 700, content }));
-        if (Number.isInteger(j.scelta) && cand[j.scelta] && (j.qualita ?? 10) >= 6) scelta = { ...cand[j.scelta], fuoco: j.fuoco, motivo: j.motivo };
+        if (Number.isInteger(j.scelta) && cand[j.scelta] && (j.qualita ?? 10) >= 6) scelta = { ...cand[j.scelta], fuoco: j.fuoco, motivo: j.motivo, didascaliaOk: j.didascalia_ok !== false, nomeOk: j.nome_ok !== false };
         else scartate.push(`${i + 1}: ${j.motivo || 'nessun candidato adatto'}`);
       } catch (e) { scartate.push(`${i + 1}: errore di valutazione`); }
     } else scartate.push(`${i + 1}: nessun candidato`);
 
+    if (scelta?.videoUrl) {
+      // filmato scelto: si scarica solo adesso; se è più corto della scena si usa un suo fotogramma
+      try {
+        const r = await fetch(scelta.videoUrl);
+        if (!r.ok) throw new Error('download');
+        const nv = `img/s${String(i + 1).padStart(3, '0')}.mp4`;
+        writeFileSync(path.join(PUB, nv), Buffer.from(await r.arrayBuffer()));
+        const durV = durataAudio(path.join(PUB, nv));
+        scelta.grezzo = path.join(OUT, 'cand', `s${i}_fotogramma.jpg`);
+        ffmpeg('-ss', String(Math.min(1, durV / 3)), '-i', path.join(PUB, nv), '-frames:v', '1', '-q:v', '2', scelta.grezzo);
+        if (durV >= (s.durata || 5) + 0.6) s.video = nv; else rmSync(path.join(PUB, nv));
+      } catch { scelta = null; scartate.push(`${i + 1}: filmato non scaricabile`); }
+    }
     if (scelta) {
+      if (!scelta.didascaliaOk) delete s.didascalia;
+      if (!scelta.nomeOk) { delete s.nome; delete s.ruolo; }
       const nome = `img/s${String(i + 1).padStart(3, '0')}.jpg`;
       ffmpeg('-i', scelta.grezzo, '-vf', "scale='min(2400,iw)':-2", '-q:v', '3', path.join(PUB, nome));
       const [w, h] = execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', path.join(PUB, nome)]).toString().trim().split(',').map(Number);
       s.src = nome;
-      s.layout = h > w * 0.95 ? 'ritratto' : 'pieno';
+      s.layout = s.video ? 'pieno' : h > w * 0.95 ? 'ritratto' : 'pieno';
       if (scelta.fuoco && typeof scelta.fuoco.x === 'number') s.fuoco = { x: Math.min(1, Math.max(0, scelta.fuoco.x)), y: Math.min(1, Math.max(0, scelta.fuoco.y)) };
       if (scelte.length < 40) scelte.push({ url: await carica(`scelte/s${String(i + 1).padStart(3, '0')}.jpg`, scelta.mini, 'image/jpeg'), fonte: `Scena ${i + 1} · ${scelta.motivo || scelta.fonte}`.slice(0, 90) });
       crediti.push({ scena: i + 1, fonte: scelta.fonte, autore: scelta.autore, licenza: scelta.licenza, pagina: scelta.pagina });
@@ -238,12 +317,17 @@ Ecco ${cand.length} candidati. Sii severo come un photo editor di un documentari
   // scene senza immagine affidabile: si riusa l'immagine giusta più vicina (stesso soggetto o scena precedente), mai una foto a caso
   scene.forEach((s, i) => {
     if (s.tipo !== 'foto' || s.src) return;
-    const stessaPersona = s.persona && scene.find((x) => x.src && x.persona === s.persona);
-    const vicina = stessaPersona || [...scene.slice(0, i)].reverse().find((x) => x.tipo === 'foto' && x.src);
-    if (vicina) Object.assign(s, { src: vicina.src, layout: vicina.layout, fuoco: vicina.fuoco, movimento: vicina.movimento === 'zoom-in' ? 'pan-dx' : 'zoom-in', nome: undefined, ruolo: undefined });
-    else Object.assign(s, { tipo: 'citazione', testo: s.didascalia || s.soggetto || '' });
+    const stessaPersona = s.persona && scene.find((x) => x.src && !x._riuso && x.persona === s.persona);
+    let vicina = stessaPersona;
+    for (let d = 1; !vicina && d < scene.length; d++) vicina = [scene[i - d], scene[i + d]].find((x) => x && x.tipo === 'foto' && x.src && !x._riuso);
+    if (vicina) {
+      Object.assign(s, { src: vicina.src, layout: vicina.layout, fuoco: vicina.fuoco, movimento: vicina.movimento === 'zoom-in' ? 'pan-dx' : 'zoom-in', _riuso: true });
+      // la foto è di un'altra scena: i testi di questa scena non le appartengono (tranne il nome, se è la stessa persona)
+      delete s.didascalia; delete s.video;
+      if (!stessaPersona) { delete s.nome; delete s.ruolo; }
+    } else Object.assign(s, { tipo: 'citazione', testo: s.soggetto || s.didascalia || '', virgolette: false });
   });
-  scene.forEach((s) => delete s._cand);
+  scene.forEach((s) => { delete s._cand; delete s._riuso; });
   if (scartate.length) await log('photo_editor', `Scartate per qualità o pertinenza: ${scartate.length} scene (riuso immagini vicine)`, 'avviso');
   await finisci('photo_editor', { tipo: 'immagini', totale: foto.length, immagini: scelte });
   await log('photo_editor', `${crediti.length} immagini approvate su ${foto.length} scene`, 'ok');
@@ -312,7 +396,12 @@ async function agenteMontatore(v, scene, crediti) {
 
   // anteprima leggera per l'app (sotto i 50 MB) e video completo in una release GitHub
   const prev = path.join(OUT, 'anteprima.mp4');
-  ffmpeg('-i', finale, '-vf', 'scale=640:-2', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '30', '-maxrate', '380k', '-bufsize', '760k', '-c:a', 'aac', '-b:a', '48k', '-movflags', '+faststart', prev);
+  const secondi = comp.durationInFrames / fps;
+  const kbps = Math.max(180, Math.min(1400, Math.floor((46 * 8 * 1024) / secondi) - 64));
+  const pl = path.join(OUT, 'p2');
+  const vf = 'scale=854:480:flags=bicubic,hqdn3d=2:1:3:3';
+  ffmpeg('-i', finale, '-vf', vf, '-c:v', 'libx264', '-preset', 'veryfast', '-b:v', `${kbps}k`, '-pass', '1', '-passlogfile', pl, '-an', '-f', 'mp4', '/dev/null');
+  ffmpeg('-i', finale, '-vf', vf, '-c:v', 'libx264', '-preset', 'veryfast', '-b:v', `${kbps}k`, '-maxrate', `${kbps * 2}k`, '-bufsize', `${kbps * 4}k`, '-pass', '2', '-passlogfile', pl, '-c:a', 'aac', '-b:a', '64k', '-ac', '2', '-movflags', '+faststart', prev);
   ffmpeg('-ss', '1', '-i', finale, '-frames:v', '1', '-vf', 'scale=640:-2', '-q:v', '4', path.join(OUT, 'poster.jpg'));
   const poster = await carica('poster.jpg', path.join(OUT, 'poster.jpg'), 'image/jpeg');
   let urlPrev = null;
@@ -326,19 +415,19 @@ async function agenteMontatore(v, scene, crediti) {
     download = `https://github.com/${process.env.GITHUB_REPOSITORY}/releases/download/${tag}/documentario.mp4`;
   }
   const durata = minuti(comp.durationInFrames / fps);
-  await finisci('montatore', { tipo: 'montaggio', video: urlPrev || download, poster, durata, fotogrammi, download });
+  await finisci('montatore', { tipo: 'montaggio', video: urlPrev, poster, durata, fotogrammi, download });
   await log('montatore', `Video pronto: ${durata}`, 'ok');
 
   const testoCrediti = crediti.map((c) => `Scena ${c.scena}: ${c.fonte}${c.autore ? ' — ' + c.autore : ''}${c.licenza ? ' (' + c.licenza + ')' : ''}${c.pagina ? ' ' + c.pagina : ''}`).join('\n');
   await sb.from('fv_video').update({
-    output: { ...(v.output || {}), ...(download ? { 'Video completo': download } : {}) },
+    output: { ...(download ? { 'Video completo HD (per YouTube)': download } : {}), ...(urlPrev ? { 'Anteprima per telefono': urlPrev } : {}) },
     metadati: { ...(v.metadati || {}), crediti_immagini: testoCrediti },
   }).eq('id', VID);
 }
 
 // ---------- regia del lavoro (il Cervello di oggi: segue le fasi) ----------
 async function main() {
-  const { data: lista } = await sb.from('fv_video').select('*').in('fase', ['ricerca', 'copione', 'scene', 'voce']).order('aggiornato_il').limit(1);
+  const { data: lista } = await sb.from('fv_video').select('*').in('fase', ['ricerca', 'copione', 'scene', 'voce', 'montaggio']).order('aggiornato_il').limit(1);
   let v = lista?.[0];
   if (!v) { console.log('Nessuna produzione da lavorare.'); return; }
   VID = v.id;
@@ -356,6 +445,7 @@ async function main() {
       await log('sceneggiatore', `Spesa API stimata per questa fase: ${costoStimato()} $`);
       return;
     }
+    if (v.fase === 'montaggio') await log('montatore', 'Rimonta: riuso copione e regia, rifaccio immagini e montaggio');
     if (v.fase === 'scene') {
       await agenteRegista(h, v);
       await fase('voce');

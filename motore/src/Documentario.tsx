@@ -17,12 +17,12 @@ const Contenuto: React.FC<{ s: Scena }> = ({ s }) => {
   switch (s.tipo) {
     case "intro": return <Intro titolo={s.titolo} sottotitolo={s.sottotitolo} />;
     case "capitolo": return <Capitolo numero={s.numero} titolo={s.titolo} />;
-    case "foto": return <Foto src={s.src} movimento={s.movimento} didascalia={s.didascalia} nome={s.nome} ruolo={s.ruolo} fuoco={s.fuoco} layout={s.layout} />;
+    case "foto": return <Foto src={s.src} movimento={s.movimento} didascalia={s.didascalia} nome={s.nome} ruolo={s.ruolo} fuoco={s.fuoco} layout={s.layout} video={s.video} />;
     case "timeline": return <Timeline titolo={s.titolo} eventi={s.eventi} />;
     case "mappa": return <Mappa zona={s.zona} punti={s.punti} percorso={s.percorso} />;
     case "giornale": return <Giornale testata={s.testata} data={s.data} titolo={s.titolo} sottotitolo={s.sottotitolo} ricostruzione={s.ricostruzione} />;
     case "numero": return <Numero valore={s.valore} prefisso={s.prefisso} suffisso={s.suffisso} etichetta={s.etichetta} separatore={s.separatore} />;
-    case "citazione": return <Citazione testo={s.testo} autore={s.autore} />;
+    case "citazione": return <Citazione testo={s.testo} autore={s.autore} virgolette={s.virgolette} />;
   }
 };
 

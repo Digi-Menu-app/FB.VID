@@ -23,6 +23,7 @@ export type Scena = Base &
         ruolo?: string;
         fuoco?: { x: number; y: number }; // punto da tenere in quadro (0-1), scelto dal Photo Editor
         layout?: "pieno" | "ritratto"; // ritratto: foto verticale incorniciata su sfondo sfocato
+        video?: string; // filmato (b-roll) al posto della foto ferma
       }
     | { tipo: "timeline"; titolo?: string; eventi: { anno: string; testo: string }[] }
     | {
@@ -40,7 +41,7 @@ export type Scena = Base &
         ricostruzione?: boolean;
       }
     | { tipo: "numero"; valore: number; prefisso?: string; suffisso?: string; etichetta: string; separatore?: boolean }
-    | { tipo: "citazione"; testo: string; autore?: string }
+    | { tipo: "citazione"; testo: string; autore?: string; virgolette?: boolean }
   );
 
 export type Video = {
