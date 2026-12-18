@@ -1,0 +1,32 @@
+name: Sentinella FB.VID (fa partire gli agenti appena c'è lavoro)
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '7,37 * * * *'   # riserva: se la sentinella si è fermata, ne riparte una
+
+concurrency:
+  group: sentinella
+  cancel-in-progress: false
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  guarda:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          sparse-checkout: motore/agenti
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Resta sveglia e avvia gli agenti quando serve
+        env:
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: node motore/agenti/sentinella.mjs
