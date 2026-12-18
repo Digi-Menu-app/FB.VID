@@ -462,7 +462,12 @@ Rispondi SOLO con \`\`\`json [ ... ]` });
     } else if (p.tipo === 'persona' && (p.nome || s.persona)) {
       Object.assign(s, { tipo: 'citazione', testo: p.nome || s.persona, autore: p.ruolo || s.ruolo || '', virgolette: false }); fatto = true;
     }
-    if (!fatto) Object.assign(s, { tipo: 'citazione', testo: (p.testo || s.soggetto || '').split(/\s+/).slice(0, 9).join(' '), virgolette: false });
+    if (!fatto) {
+      // mai il "soggetto" (è un'istruzione interna di ricerca, es. «seconda foto diversa dalla prima»): solo il nome della persona o le parole del narratore
+      const frase = s.persona ? null : (p.testo || String(s.voce || '').split(/(?<=[.!?])\s+/)[0] || '').split(/\s+/).slice(0, 9).join(' ').replace(/[,;:]$/, '');
+      if (s.persona) Object.assign(s, { tipo: 'citazione', testo: s.persona, autore: s.ruolo || '', virgolette: false });
+      else Object.assign(s, { tipo: 'citazione', testo: frase || ' ', virgolette: false });
+    }
     conteggio[s.tipo + (s.dettaglio ? '-dettaglio' : '')] = (conteggio[s.tipo + (s.dettaglio ? '-dettaglio' : '')] || 0) + 1;
   }
   await log('photo_editor', 'Regia visiva: ' + Object.entries(conteggio).map(([k, n]) => `${n} ${k}`).join(', '), 'ok');
