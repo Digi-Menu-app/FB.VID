@@ -1,5 +1,5 @@
-import { Sala } from './sala.js?v=13';
-import { vistaOutput, DEMO } from './banco.js?v=13';
+import { Sala } from './sala.js?v=14';
+import { vistaOutput, DEMO } from './banco.js?v=14';
 
 // Chiave pubblicabile: fatta per stare nel browser. I dati sono protetti dalle regole RLS del database.
 const URL_SB = 'https://pwtevmagvvasteqtdpce.supabase.co';
