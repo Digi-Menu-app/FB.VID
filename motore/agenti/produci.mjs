@@ -982,7 +982,8 @@ async function misuraMateriale(idea) {
     let n = null; // null = Commons non ha risposto: non vuol dire zero foto
     for (let t = 0; t < 4 && n === null; t++) {
       try {
-        const r = await apiCommons({ action: 'query', list: 'search', srsearch: q, srnamespace: '6', srlimit: '1', srinfo: 'totalhits' });
+        // solo fotografie e immagini vere (filetype:bitmap): loghi vettoriali, PDF e audio non contano
+        const r = await apiCommons({ action: 'query', list: 'search', srsearch: `${q} filetype:bitmap`, srnamespace: '6', srlimit: '1', srinfo: 'totalhits' });
         const j = r.ok ? await r.json() : null;
         if (j?.query) n = j.query.searchinfo?.totalhits ?? (j.query.search || []).length;
         else console.log(`  Commons “${q}”: ${r.status} ${JSON.stringify(j?.error || {}).slice(0, 160)}`);
@@ -1004,11 +1005,14 @@ async function misuraMateriale(idea) {
       } catch { /* si conta zero */ }
     }
   }
+  // regola severa (lezione di Adidas: 14 foto buone su 88 scene): ogni argomento chiave (marchio, fondatore, prodotto, sede, evento)
+  // deve avere foto vere; al massimo uno può essere scarso, nessuno quasi vuoto
   const foto = perTermine.reduce((a, x) => a + Math.min(x.n, 200), 0);
-  const coperti = perTermine.filter((x) => x.n >= 15).length;
-  const ok = foto >= 150 && coperti >= Math.min(3, perTermine.length);
+  const coperti = perTermine.filter((x) => x.n >= 25).length;
+  const vuoti = perTermine.filter((x) => x.n < 5).length;
+  const ok = foto >= 300 && coperti >= perTermine.length - 1 && vuoti === 0;
   const nota = `${ok ? 'Materiale verificato' : 'Materiale scarso'}: ~${foto} foto su Commons (${coperti}/${perTermine.length} argomenti ben coperti), ${video} filmati Pixabay`;
-  return { ok, foto, video, coperti, nota, debole: perTermine.filter((x) => x.n < 15).map((x) => x.q) };
+  return { ok, foto, video, coperti, nota, debole: perTermine.filter((x) => x.n < 25).map((x) => x.q) };
 }
 
 async function scout(c) {
@@ -1095,6 +1099,12 @@ async function main() {
       const esempi = [];
       for (const q of (p.cerca || []).slice(0, 4)) {
         try { for (const x of await cercaCommons(q, 2)) if (esempi.length < 8 && !esempi.some((e) => e.url === x.url)) esempi.push({ url: x.url, titolo: x.titolo, pagina: x.pagina }); } catch { /* si va avanti */ }
+      }
+      if (!m.ok && !m.incerto && v.automatico) {
+        await fase('scartato', { errore: null, metadati: { ...(v.metadati || {}), scartato_perche: m.nota } });
+        await sb.from('fv_idee').update({ stato: 'scartata', motivo: `Poche immagini vere: ${m.nota}${m.debole?.length ? ` (mancano: ${m.debole.join(', ')})` : ''}` }).eq('titolo', v.titolo);
+        await log('cervello', `Storia scartata prima di spendere: ${m.nota}${m.debole?.length ? ` · mancano foto di ${m.debole.join(', ')}` : ''}. Passo alla prossima`, 'avviso');
+        return;
       }
       const { data: bud } = await sb.from('fv_impostazioni').select('valore').eq('chiave', 'budget').maybeSingle();
       const progetto = { ...p, materiale: m.nota, materiale_ok: m.ok, esempi, costo_stimato: `circa ${String(COSTO_VIDEO).replace('.', ',')} $ di Claude + la voce ElevenLabs`, preparato_il: new Date().toISOString() };
