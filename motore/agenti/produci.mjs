@@ -1154,7 +1154,7 @@ async function main() {
       }
       if (cambiate.length) { await salvaMateriali(v, scene); await agenteStoryboard(v, scene, cambiate); }
       const { data: ora } = await sb.from('fv_video').select('metadati').eq('id', VID).single();
-      const m = { ...(ora?.metadati || {}) }; delete m.revisione; delete m.pacchetto; delete m.shorts; delete m.shorts_stato;
+      const m = { ...(ora?.metadati || {}) }; delete m.revisione; delete m.shorts; delete m.shorts_stato; // il pacchetto resta: i testi social si riusano
       await sb.from('fv_video').update({ piano: scene, metadati: m }).eq('id', VID);
       await fase('montaggio');
       await log('cervello', `Revisione: ${cambiate.length} scene migliorate, rimonto il video (poi Short e pacchetto nuovi). Spesa API: ${costoStimato()} $`);
@@ -1270,7 +1270,13 @@ async function creaShort(id) {
     // nei Reel chi scorre decide in 1 secondo: i cartelli di solo testo diventano foto vere del video (mai doppie nello stesso Short)
     const foto = v.piano.map((x, j) => ({ x, j })).filter(({ x }) => x.tipo === 'foto' && (x.src || x.video));
     const usate = new Set(scene.filter((x) => x.tipo === 'foto').map((x) => x.fonteUrl || x.src));
-    const prendi = (j) => foto.filter((f) => !usate.has(f.x.fonteUrl || f.x.src)).sort((a, b) => Math.abs(a.j - j) - Math.abs(b.j - j))[0];
+    // la foto sostitutiva deve c'entrare con quello che dice il narratore (nomi, luoghi, oggetti in comune); a parità, la più vicina nel video
+    const parole = (t) => new Set(String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').match(/[a-z0-9]{4,}/g) || []);
+    const prendi = (j) => {
+      const voce = parole(v.piano[j]?.voce);
+      const punti = (f) => { const d = parole(`${f.x.persona || ''} ${f.x.soggetto || ''} ${f.x.didascalia || ''} ${f.x.nome || ''} ${(f.x.cerca || []).join(' ')} ${f.x.voce || ''}`); let n = 0; voce.forEach((w) => d.has(w) && n++); return n * 30 - Math.abs(f.j - j); };
+      return foto.filter((f) => !usate.has(f.x.fonteUrl || f.x.src)).sort((a, b) => punti(b) - punti(a))[0];
+    };
     scene.forEach((x, k) => {
       const soloTesto = x.tipo === 'citazione' && !(x.autore && x.virgolette !== false);
       if (!(soloTesto || (k === 0 && x.tipo !== 'foto'))) return;
@@ -1349,7 +1355,9 @@ async function creaPacchetto(id) {
     return { n: k + 1, gancio: sh.gancio, testo: (v.piano || []).slice(da - 1, a).map((s) => s.voce).filter(Boolean).join(' ').slice(0, 1200) };
   }).filter((x) => shorts.some((s) => s.n === x.n));
   let social = [];
-  if (pezzi.length) {
+  const vecchi = (v.metadati?.pacchetto?.shorts || []).filter((x) => x.tiktok && x.instagram);
+  if (pezzi.length && pezzi.every((p) => vecchi.some((x) => x.n === p.n && x.gancio === p.gancio))) social = vecchi.map(({ n, youtube_titolo, youtube_descrizione, tiktok, instagram }) => ({ n, youtube_titolo, youtube_descrizione, tiktok, instagram }));
+  else if (pezzi.length) {
     const r = estraiJSON(await chiedi({ model: MODELLI.lavora, max_tokens: 3000, content: [{ type: 'text', text: `Sei il social media manager del canale YouTube italiano "BOOM! IL SUCCESSO" (documentari su aziende, brand e imprenditori).
 Video lungo: “${yt.titolo || v.titolo}”.
 Per ognuno di questi Short verticali scrivi i testi da pubblicare, in italiano, pronti da copiare. Solo fatti presenti nel testo, niente promesse esagerate, niente emoji in eccesso (al massimo 2).
