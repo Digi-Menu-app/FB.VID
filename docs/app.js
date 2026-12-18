@@ -1103,7 +1103,10 @@ async function paginaIdee() {
   $('#pagina').innerHTML = `
     <div class="testa-pag"><div><h1 class="serif">Idee</h1><p>Le storie da raccontare. Lo scout ne trova di nuove ogni giorno e le valuta; gli agenti producono da sole quelle col punteggio più alto. Metti in priorità quelle che vuoi prima.</p></div>
       <div class="dx"><button class="btn oro" id="nuova">${I.piu} Nuova idea</button></div></div>
+    <div class="arch-filtri" id="filtriIdee">${[['dafare', 'Da fare'], ['fatte', 'Fatte'], ['scartate', 'Scartate']].map(([k, t]) => `<button data-fi="${k}" class="${(S.filtroIdee || 'dafare') === k ? 'on' : ''}">${t}</button>`).join('')}</div>
+    <div id="statoIdee" class="nota-costo" style="margin:10px 0 4px"></div>
     <div id="lista"><div class="vuoto">Carico…</div></div>`;
+  $$('[data-fi]').forEach((b) => (b.onclick = () => { S.filtroIdee = b.dataset.fi; vibra(); paginaIdee(); }));
   $('#nuova').onclick = () => modale(`
     <h2 class="serif">Nuova idea</h2>
     <label>Storia</label><input id="t" placeholder="Es. Come è nata Zara">
@@ -1113,16 +1116,22 @@ async function paginaIdee() {
     const titolo = $('#t', m).value.trim(); if (!titolo) return;
     await sb.from('fv_idee').insert({ titolo, descrizione: $('#d', m).value.trim() || null, stato: 'approvata', origine: 'sule', canale_id: S.canale || null }); chiudi(); paginaIdee(); toast('Idea in priorità: sarà la prossima prodotta');
   }));
-  let q = sb.from('fv_idee').select('*').neq('stato', 'scartata').order('punteggio', { ascending: false, nullsFirst: false }).order('creato_il', { ascending: false });
+  let q = sb.from('fv_idee').select('*').order('punteggio', { ascending: false, nullsFirst: false }).order('creato_il', { ascending: false });
   if (S.canale) q = q.or(`canale_id.eq.${S.canale},canale_id.is.null`);
   const { data } = await q;
   const ordine = { approvata: 0, proposta: 1, in_produzione: 2, fatta: 3 };
-  const lista = (data || []).sort((a, b) => (ordine[a.stato] ?? 9) - (ordine[b.stato] ?? 9));
-  const stato = { approvata: '<span class="chip"><i></i>In priorità</span>', in_produzione: '<span class="chip run"><i></i>In produzione</span>', fatta: '<span class="chip ok"><i></i>Fatta</span>' };
+  // le storie già fatte e quelle scartate non restano in mezzo: ognuna nella sua scheda
+  const gruppo = { dafare: ['approvata', 'proposta', 'in_produzione'], fatte: ['fatta'], scartate: ['scartata'] }[S.filtroIdee || 'dafare'];
+  const inLista = (data || []).filter((i) => ['approvata', 'proposta'].includes(i.stato)).length;
+  const { data: red } = await sb.from('fv_impostazioni').select('valore').eq('chiave', 'redazione').maybeSingle();
+  const minime = red?.valore?.idee_minime || 5;
+  $('#statoIdee').textContent = `${inLista} storie in attesa di produzione. Lo scout ne cerca di nuove da solo quando scendono sotto ${minime} (al massimo una volta al giorno, se c'è budget nel mese).`;
+  const lista = (data || []).filter((i) => gruppo.includes(i.stato)).sort((a, b) => (ordine[a.stato] ?? 9) - (ordine[b.stato] ?? 9));
+  const stato = { approvata: '<span class="chip"><i></i>In priorità</span>', in_produzione: '<span class="chip run"><i></i>In produzione</span>', fatta: '<span class="chip ok"><i></i>Fatta</span>', scartata: '<span class="chip mute"><i></i>Scartata</span>' };
   $('#lista').innerHTML = lista.map((i) => `
     <div class="idea">${i.punteggio ? `<div class="punteggio" style="--p:${i.punteggio}"><b>${i.punteggio}</b></div>` : ''}<div style="flex:1;min-width:0"><b>${esc(i.titolo)}</b>${i.descrizione ? `<p>${esc(i.descrizione)}</p>` : ''}${i.motivo ? `<p class="motivo">${esc(i.motivo)}</p>` : ''}<span class="origine">${i.origine === 'scout' ? 'Trovata dallo scout' : 'Tua idea'}</span></div>
       <div class="azioni-idea">${i.stato === 'proposta' ? `<button class="btn oro sm" data-ok="${i.id}">Metti in priorità</button><button class="btn sm ghost" data-no="${i.id}">Scarta</button>` : i.stato === 'approvata' ? `${stato.approvata}<button class="btn sm ghost" data-no="${i.id}">Scarta</button>` : stato[i.stato] || ''}</div>
-    </div>`).join('') || '<div class="vuoto">Nessuna idea ancora: lo scout ne porterà di nuove entro un giorno.</div>';
+    </div>`).join('') || `<div class="vuoto">${{ dafare: 'Nessuna storia in attesa: lo scout ne porterà di nuove entro un giorno.', fatte: 'Nessuna storia ancora prodotta.', scartate: 'Nessuna storia scartata.' }[S.filtroIdee || 'dafare']}</div>`;
   $$('[data-ok]').forEach((b) => (b.onclick = async () => { await sb.from('fv_idee').update({ stato: 'approvata' }).eq('id', b.dataset.ok); vibra(); toast('In priorità: sarà tra le prossime prodotte'); paginaIdee(); }));
   $$('[data-no]').forEach((b) => (b.onclick = async () => { await sb.from('fv_idee').update({ stato: 'scartata' }).eq('id', b.dataset.no); paginaIdee(); }));
 }
