@@ -303,7 +303,11 @@ async function caricaTutto() {
     sb.from('fv_agente_lavoro').select('*').order('ordine'),
   ]);
   if (v.error) { $('#pagina').innerHTML = '<div class="vuoto">Questo account non ha accesso a FB.VID.</div>'; return; }
-  S.agenti = a.data || []; S.video = v.data || []; S.lavori = l.data || [];
+  // i reparti TikTok/Instagram della prima versione non lavorano mai: Short, Reel e testi social li prepara il pacchetto di pubblicazione
+  const social = (x) => /tiktok|instagram/i.test(`${x.nome || ''} ${x.codice || ''} ${x.reparto || ''}`);
+  S.agenti = (a.data || []).filter((x) => !social(x)); S.video = v.data || [];
+  const veri = new Set(S.agenti.map((x) => x.codice));
+  S.lavori = (l.data || []).filter((x) => veri.has(x.agente));
   const tuo = S.video.filter((x) => ['approvazione_progetto', 'approvazione_copione', 'approvazione_storyboard', 'approvazione_finale', 'errore'].includes(x.fase)).length;
   const c = $('#contaTuo'); if (c) { c.textContent = tuo; c.classList.toggle('nascosto', !tuo); }
   aggiornaTesta();
@@ -451,7 +455,7 @@ function schedaYoutube(v) {
   const tag = (yt.tag || []).join(', ');
   const riga = (nome, testo, k) => testo ? `<div style="margin-top:12px"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b style="font-size:13px;color:var(--mute);text-transform:uppercase;letter-spacing:2px">${nome}</b><button class="btn ghost" style="padding:6px 12px;font-size:13px" data-copia="${k}">Copia</button></div><div style="white-space:pre-wrap;margin-top:6px;line-height:1.5">${esc(testo)}</div></div>` : '';
   const altri = (v.metadati?.titoli_proposti || []).length ? `<div style="margin-top:12px;color:var(--mute);font-size:14px">Altri titoli: ${v.metadati.titoli_proposti.map(esc).join(' · ')}</div>` : '';
-  window.__copia = { t: yt.titolo || '', d: yt.descrizione || '', g: tag };
+  Object.assign(window.__copia ||= {}, { t: yt.titolo || '', d: yt.descrizione || '', g: tag });
   return `<div class="box" style="margin-top:16px"><h4>Titolo, descrizione e tag per YouTube</h4>${riga('Titolo', yt.titolo, 't')}${altri}${riga('Descrizione', yt.descrizione, 'd')}${riga('Tag', tag, 'g')}</div>`;
 }
 document.addEventListener('click', async (e) => {
@@ -983,6 +987,7 @@ function guardaVideo(id) {
   modale(`<div class="sezione">${esc(FASI[v.fase])}${x.durata ? ' · ' + esc(x.durata) : ''}</div>
     <h2 class="serif" style="margin-bottom:12px">${esc(v.titolo)}</h2>
     ${x.src ? `<video class="arch-player" src="${esc(x.src)}" ${x.poster ? `poster="${esc(x.poster)}"` : ''} controls playsinline autoplay></video>` : '<div class="nota-costo">Anteprima non disponibile</div>'}
+    ${v.metadati?.pacchetto ? '<button class="btn oro" data-a="pacchetto" style="margin-top:12px;width:100%">📦 Pacchetto pubblicazione: video, Short e testi</button>' : v.metadati?.shorts_stato === 'in_corso' ? '<div class="nota-costo" style="margin-top:12px">Pacchetto in preparazione…</div>' : ''}
     ${x.hd ? `<a class="btn sm" href="${esc(x.hd)}" target="_blank" rel="noopener" style="margin-top:10px">${I.installa} Scarica HD per YouTube</a>` : ''}
     ${(() => { const sh = conUrl(v.metadati?.shorts) || []; if (v.metadati?.shorts_stato === 'in_corso') return '<div class="nota-costo" style="margin-top:14px">Short e Reel in montaggio…</div>'; return sh.length ? `<div class="sezione" style="margin-top:16px">Short e Reel</div><div class="short-fila">${sh.map((x, i) => `<button class="short-mini" data-shv="${i}">${x.poster ? `<img src="${esc(x.poster)}" alt="">` : ''}<span>${esc(x.durata || '')}</span></button>`).join('')}</div>` : ''; })()}
     ${v.metadati?.titoli_proposti?.length ? `<div class="sezione" style="margin-top:16px">Titoli proposti</div><ul class="arch-titoli">${v.metadati.titoli_proposti.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
@@ -990,6 +995,7 @@ function guardaVideo(id) {
   (m, chiudi) => { $$('[data-shv]', m).forEach((b) => (b.onclick = () => { const x = (conUrl(v.metadati?.shorts) || [])[+b.dataset.shv]; chiudi(); guardaShort({ ...x, titolo: v.titolo }); })); $$('[data-a]', m).forEach((b) => (b.onclick = async () => {
     const a = b.dataset.a;
     if (a === 'scheda') { chiudi(); return apriVideo(v.id); }
+    if (a === 'pacchetto') { chiudi(); return apriPacchetto(v.id); }
     if (a === 'correggi') { await sb.from('fv_video').update({ fase: 'approvazione_storyboard' }).eq('id', v.id); chiudi(); await caricaTutto(); return apriVideo(v.id); }
     if (a === 'scartato' && !confirm('Scartare questo video? Gli agenti ne prepareranno un altro al suo posto.')) return;
     if (m._occupato) return; m._occupato = true; $$('[data-a]', m).forEach((x) => (x.disabled = true)); b.textContent = 'Un attimo…';
@@ -1001,6 +1007,31 @@ function guardaVideo(id) {
     if (S.pagina === 'archivio') paginaArchivio();
     ricarica(() => { if (S.pagina === 'archivio') paginaArchivio(); else aggiorna(); });
   })); });
+}
+
+// Pacchetto di pubblicazione: per ogni posto il file da scaricare e i testi da copiare, niente altri passaggi
+function apriPacchetto(id) {
+  const v = S.video.find((x) => x.id === id); const pk = conUrl(v?.metadati?.pacchetto); if (!pk) return;
+  const cp = window.__copia ||= {};
+  let k = 0;
+  const testo = (nome, t) => { if (!t) return ''; const key = 'pk' + (k++); cp[key] = t; return `<div style="margin-top:10px"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b style="font-size:12px;color:var(--mute);text-transform:uppercase;letter-spacing:2px">${nome}</b><button class="btn ghost" style="padding:6px 14px;font-size:13px" data-copia="${key}">Copia</button></div><div style="white-space:pre-wrap;margin-top:4px;line-height:1.45;font-size:15px;max-height:9.5em;overflow:auto">${esc(t)}</div></div>`; };
+  const scarica = (u, nome) => u ? `<a class="btn sm" href="${esc(u)}" target="_blank" rel="noopener" download style="margin-top:8px">${I.installa} ${nome}</a>` : '';
+  const posto = (titolo, corpo) => `<div class="box" style="margin-top:14px"><h4>${titolo}</h4>${corpo}</div>`;
+  const yt = pk.youtube || {};
+  const html = `<div class="sezione">Pacchetto pubblicazione</div><h2 class="serif" style="margin-bottom:6px">${esc(v.titolo)}</h2>
+    <p style="color:var(--mute);font-size:14px;margin:0">Per ogni posto: scarica il video, copia i testi, pubblica.</p>
+    ${posto('▶️ YouTube · video lungo', scarica(yt.video, 'Scarica il video HD') + testo('Titolo', yt.titolo) + testo('Descrizione', yt.descrizione) + testo('Tag', yt.tag))}
+    ${(pk.shorts || []).map((s) => posto(`📱 Short ${s.n}${s.durata ? ' · ' + esc(s.durata) : ''}`,
+      `${s.poster ? `<img src="${esc(s.poster)}" alt="" style="width:96px;border-radius:10px;float:right;margin:0 0 8px 10px">` : ''}${scarica(s.hd || s.video, 'Scarica lo Short')}${s.hd && s.video ? scarica(s.video, 'versione leggera') : ''}<div style="clear:both"></div>
+      <div class="sezione" style="margin-top:12px">YouTube Shorts</div>${testo('Titolo', s.youtube_titolo)}${testo('Descrizione', s.youtube_descrizione)}
+      <div class="sezione" style="margin-top:12px">TikTok</div>${testo('Didascalia', s.tiktok)}
+      <div class="sezione" style="margin-top:12px">Instagram Reel</div>${testo('Didascalia', s.instagram)}`)).join('')}
+    <div class="azioni"><button class="btn ghost" data-chiudi>Chiudi</button><button class="btn oro" id="pubblicato">Segna come pubblicato</button></div>`;
+  modale(html, (m, chiudi) => ($('#pubblicato', m).onclick = async () => {
+    const { error } = await sb.from('fv_video').update({ fase: 'pubblicato' }).eq('id', v.id);
+    if (error) return toast('Non riuscito: riprova');
+    v.fase = 'pubblicato'; chiudi(); toast('Segnato come pubblicato'); if (S.pagina === 'archivio') paginaArchivio();
+  }));
 }
 
 // =====================================================================

@@ -1136,7 +1136,10 @@ async function main() {
     await immagini(v, scene);
     await salvaMateriali(v, scene);
     await agenteStoryboard(v, scene);
-    await sb.from('fv_video').update({ piano: scene, metadati: { ...(v.metadati || {}), spesa_ultimo_giro: costoStimato() } }).eq('id', VID);
+    { // metadati riletti adesso: quelli di inizio giro non hanno i crediti delle foto appena scelte (prima venivano cancellati)
+      const { data: ora } = await sb.from('fv_video').select('metadati').eq('id', VID).single();
+      await sb.from('fv_video').update({ piano: scene, metadati: { ...(ora?.metadati || v.metadati || {}), spesa_ultimo_giro: costoStimato() } }).eq('id', VID);
+    }
     if (v.automatico && Number(process.env.PEZZI || 0) > 1) {
       // produzione automatica: si monta subito (il montaggio non costa crediti)
       await fase('montaggio');
@@ -1211,7 +1214,72 @@ async function creaShort(id) {
   }
   const { data: cur } = await sb.from('fv_video').select('metadati').eq('id', VID).single();
   await sb.from('fv_video').update({ metadati: { ...(cur?.metadati || {}), shorts: fatti, shorts_stato: 'fatto' } }).eq('id', VID);
-  await notifica('Short pronti 📱', `${fatti.length} Short/Reel di “${v.titolo}”: li trovi nell'Archivio`, 'archivio');
+  try { await creaPacchetto(VID); }
+  catch (e) { await log('montatore', `Pacchetto social non riuscito: ${String(e.message || e).slice(0, 200)}`, 'avviso'); }
+  await notifica('Pacchetto pronto 📦', `“${v.titolo}”: video, Short e testi per YouTube, TikTok e Instagram nell'Archivio`, 'archivio');
+}
+
+// ---------- PACCHETTO DI PUBBLICAZIONE: per ogni posto (YouTube, Shorts, TikTok, Instagram) file + testi pronti da copiare ----------
+// crediti delle foto: dal registro del Photo Editor, oppure ricostruiti dallo storyboard (le fonti restano sempre nelle scene)
+function creditiDaPiano(piano) {
+  const visti = new Set(), righe = [];
+  for (const s of piano || []) {
+    const u = s.fonteUrl; if (!u || visti.has(u)) continue; visti.add(u);
+    if (/wikimedia\.org/.test(u)) {
+      const nome = decodeURIComponent(u.split('/').pop() || '').replace(/^\d+px-/, '');
+      righe.push(`Wikimedia Commons${s.autore ? ' — ' + s.autore : ''}: https://commons.wikimedia.org/wiki/File:${encodeURIComponent(nome.replace(/ /g, '_'))}`);
+    } else if (/pixabay/.test(u)) righe.push('Pixabay (Pixabay Content License)');
+    else { try { righe.push(new URL(u).hostname.replace(/^www\./, '')); } catch { /* niente */ } }
+  }
+  return [...new Set(righe)];
+}
+const AVVISO_AI = 'Nota: la voce narrante è generata con sintesi vocale (ElevenLabs) e il video è montato con strumenti automatici; i fatti sono verificati sulle fonti. Alcune immagini sono ricostruzioni grafiche, indicate come tali.';
+function descrizioneCompleta(base, crediti) {
+  const testa = `${String(base || '').trim()}\n\n${AVVISO_AI}\n\nFonti delle immagini:\n`;
+  const righe = []; let lung = testa.length;
+  for (const r of crediti) { if (lung + r.length + 60 > 4900) { righe.push(`…e altre ${crediti.length - righe.length} immagini da Wikimedia Commons e Pixabay (licenze libere).`); break; } righe.push(r); lung += r.length + 1; }
+  return testa + (righe.length ? righe.join('\n') : 'Wikimedia Commons, Pixabay (licenze libere)');
+}
+async function creaPacchetto(id) {
+  VID = id;
+  const { data: v } = await sb.from('fv_video').select('*').eq('id', VID).single();
+  let yt = v.metadati?.youtube; if (typeof yt === 'string') { try { yt = JSON.parse(yt); } catch { yt = {}; } }
+  yt = yt || {};
+  const reg = String(v.metadati?.crediti_immagini || '').split('\n').filter(Boolean).map((r) => r.replace(/^Scena \d+: /, ''));
+  const crediti = [...new Set(reg.length ? reg : creditiDaPiano(v.piano))];
+  const shorts = v.metadati?.shorts || [];
+  const pezzi = (v.short || []).map((sh, k) => {
+    const da = Math.max(1, Number(sh.da_scena) || 1), a = Math.min((v.piano || []).length, Number(sh.a_scena) || da);
+    return { n: k + 1, gancio: sh.gancio, testo: (v.piano || []).slice(da - 1, a).map((s) => s.voce).filter(Boolean).join(' ').slice(0, 1200) };
+  }).filter((x) => shorts.some((s) => s.n === x.n));
+  let social = [];
+  if (pezzi.length) {
+    const r = estraiJSON(await chiedi({ model: MODELLI.lavora, max_tokens: 3000, content: [{ type: 'text', text: `Sei il social media manager del canale YouTube italiano "BOOM! IL SUCCESSO" (documentari su aziende, brand e imprenditori).
+Video lungo: “${yt.titolo || v.titolo}”.
+Per ognuno di questi Short verticali scrivi i testi da pubblicare, in italiano, pronti da copiare. Solo fatti presenti nel testo, niente promesse esagerate, niente emoji in eccesso (al massimo 2).
+${pezzi.map((p) => `SHORT ${p.n} — gancio a schermo: «${p.gancio}»\nCosa dice il narratore: ${p.testo}`).join('\n\n')}
+
+Per ogni Short:
+- youtube_titolo: max 70 caratteri, curioso, finisce con #shorts
+- youtube_descrizione: 2 frasi + "Il documentario completo è sul canale." + 3 hashtag
+- tiktok: didascalia di 1-2 frasi che invita a guardare fino alla fine + 5 hashtag (misto italiani e di nicchia)
+- instagram: didascalia di 2-3 frasi con una domanda finale per i commenti + riga vuota + 8 hashtag
+Rispondi SOLO con \`\`\`json [{"n": 1, "youtube_titolo": "", "youtube_descrizione": "", "tiktok": "", "instagram": ""}]` }] }));
+    social = Array.isArray(r) ? r : [];
+  }
+  const pacchetto = {
+    youtube: { titolo: yt.titolo || v.titolo, descrizione: descrizioneCompleta(yt.descrizione, crediti), tag: (yt.tag || []).join(', '), video: v.output?.['Video completo HD (per YouTube)'] || null },
+    shorts: shorts.map((s) => ({ ...s, ...(social.find((x) => Number(x.n) === s.n) || {}) })),
+    creato_il: new Date().toISOString(),
+  };
+  const { data: cur } = await sb.from('fv_video').select('metadati').eq('id', VID).single();
+  await sb.from('fv_video').update({ metadati: { ...(cur?.metadati || {}), pacchetto, ...(reg.length ? {} : { crediti_immagini: crediti.join('\n') }) } }).eq('id', VID);
+  await log('montatore', `Pacchetto pronto: YouTube + ${pacchetto.shorts.length} Short con testi per Shorts, TikTok e Instagram`, 'ok');
+  await registraSpesa('Pacchetto social').catch(() => {});
+}
+async function lavoroPacchetto() {
+  try { await creaPacchetto(ARG1); }
+  catch (e) { console.error(e); await log('montatore', `Pacchetto non riuscito: ${String(e.message || e).slice(0, 300)}`, 'errore'); process.exitCode = 1; }
 }
 async function lavoroShort() {
   try { await creaShort(ARG1); }
@@ -1265,5 +1333,6 @@ async function lineaMontaggio() {
 if (MODO === 'pezzo' || MODO === 'unisci') lavoroPezzi().then(() => MODO === 'unisci' && avvia('produzione.yml'));
 else if (MODO === 'prepara') lineaMontaggio();
 else if (MODO === 'short') lavoroShort();
+else if (MODO === 'pacchetto') lavoroPacchetto();
 else if (MODO === 'verifica-idee') verificaIdee().catch((e) => { console.error(e); process.exitCode = 1; });
 else main().then(async () => { if (ancora) { const ok = await avvia('produzione.yml'); console.log(ok ? 'Prossimo giro avviato' : 'Prossimo giro: aspetto il giro programmato'); } });

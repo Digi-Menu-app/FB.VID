@@ -1,0 +1,34 @@
+name: Pacchetto pubblicazione FB.VID (testi per YouTube, Shorts, TikTok, Instagram)
+
+on:
+  workflow_dispatch:
+    inputs:
+      video:
+        description: 'ID del video'
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  pacchetto:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: motore/package-lock.json
+      - name: Installa
+        working-directory: motore
+        run: npm ci
+      - name: Scrivi il pacchetto
+        working-directory: motore
+        env:
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: node agenti/produci.mjs pacchetto ${{ inputs.video }}
