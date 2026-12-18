@@ -431,7 +431,8 @@ async function regiaVisiva(v, scene) {
   const gruppi = []; for (let k = 0; k < orfane.length; k += 20) gruppi.push(orfane.slice(k, k + 20));
   for (const gruppo of gruppi) for (let tent = 1; tent <= 2; tent++) {
   try {
-    const testo = await chiedi({ model: MODELLI.lavora, max_tokens: 8000, content: `Sei il regista visivo di un documentario professionale su “${v.titolo}”. Alcune scene non hanno una foto propria. Per ognuna scegli la soluzione visiva migliore, varia e coerente con ciò che dice il narratore. Le foto già usate NON si ripetono: per queste scene si usano grafiche create da noi, eleganti e piene di contenuto (numeri, dati, date, luoghi, frasi chiave), come in un documentario d'autore.
+    // secondo tentativo con l'altro modello: un rifiuto per errore di un modello non blocca il gruppo
+    const testo = await chiedi({ model: tent === 1 ? MODELLI.lavora : MODELLI.ragiona, max_tokens: 8000, content: `Sei il regista visivo di un documentario professionale su “${v.titolo}”. Alcune scene non hanno una foto propria. Per ognuna scegli la soluzione visiva migliore, varia e coerente con ciò che dice il narratore. Le foto già usate NON si ripetono: per queste scene si usano grafiche create da noi, eleganti e piene di contenuto (numeri, dati, date, luoghi, frasi chiave), come in un documentario d'autore.
 
 Foto disponibili (scena → cosa mostra):
 ${proprie.map((p) => `${p.scena}: ${p.mostra}${p.persona ? ' [' + p.persona + ']' : ''}`).join('\n')}
