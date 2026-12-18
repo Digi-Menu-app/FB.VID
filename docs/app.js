@@ -1,5 +1,5 @@
-import { Sala } from './sala.js?v=18';
-import { vistaOutput, DEMO } from './banco.js?v=18';
+import { Sala } from './sala.js?v=19';
+import { vistaOutput, DEMO } from './banco.js?v=19';
 
 // Chiave pubblicabile: fatta per stare nel browser. I dati sono protetti dalle regole RLS del database.
 const URL_SB = 'https://pwtevmagvvasteqtdpce.supabase.co';
@@ -867,7 +867,7 @@ function schedaScena(v, i) {
 // =====================================================================
 // ARCHIVIO: tutti i video finiti, da guardare subito
 // =====================================================================
-const FILTRI_ARCH = [['guardare', 'Da guardare', ['approvazione_finale']], ['pronti', 'Pronti', ['pronto']], ['pubblicati', 'Pubblicati', ['pubblicato']], ['scartati', 'Scartati', ['scartato']], ['tutti', 'Tutti', null], ['short', 'Short e Reel', 'short']];
+const FILTRI_ARCH = [['guardare', 'Da guardare', ['approvazione_finale']], ['short', 'Short e Reel', 'short'], ['pronti', 'Pronti', ['pronto']], ['pubblicati', 'Pubblicati', ['pubblicato']], ['scartati', 'Scartati', ['scartato']], ['tutti', 'Tutti', null]];
 function videoDi(v) {
   const o = conUrl(v.output) || {}; const mt = conUrl(S.lavori.find((x) => x.video_id === v.id && x.agente === 'montatore')?.output) || {};
   return { src: o['Anteprima per telefono'] || mt.video, hd: o['Video completo HD (per YouTube)'] || o['Video completo'] || mt.download, poster: mt.fotogrammi?.[Math.min(2, (mt.fotogrammi?.length || 1) - 1)] || mt.poster, durata: mt.durata };
