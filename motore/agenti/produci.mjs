@@ -426,15 +426,18 @@ async function regiaVisiva(v, scene) {
   if (!orfane.length) return;
   const proprie = scene.map((s, i) => [s, i]).filter(([s]) => s.tipo === 'foto' && s.src).map(([s, i]) => ({ scena: i, mostra: s.soggetto || s.didascalia || s.cerca?.[0] || '', persona: s.persona || undefined }));
   await log('photo_editor', `Regia visiva: ${orfane.length} scene senza foto propria, scelgo grafiche e dettagli`);
+  // a gruppi di 20 scene: una risposta mancata (o rifiutata) tocca solo il suo gruppo, e si riprova una volta
   let piano = [];
+  const gruppi = []; for (let k = 0; k < orfane.length; k += 20) gruppi.push(orfane.slice(k, k + 20));
+  for (const gruppo of gruppi) for (let tent = 1; tent <= 2; tent++) {
   try {
-    const testo = await chiedi({ model: MODELLI.lavora, max_tokens: 20000, content: `Sei il regista visivo di un documentario professionale su “${v.titolo}”. Alcune scene non hanno una foto propria. Per ognuna scegli la soluzione visiva migliore, varia e coerente con ciò che dice il narratore. Le foto già usate NON si ripetono: per queste scene si usano grafiche create da noi, eleganti e piene di contenuto (numeri, dati, date, luoghi, frasi chiave), come in un documentario d'autore.
+    const testo = await chiedi({ model: MODELLI.lavora, max_tokens: 8000, content: `Sei il regista visivo di un documentario professionale su “${v.titolo}”. Alcune scene non hanno una foto propria. Per ognuna scegli la soluzione visiva migliore, varia e coerente con ciò che dice il narratore. Le foto già usate NON si ripetono: per queste scene si usano grafiche create da noi, eleganti e piene di contenuto (numeri, dati, date, luoghi, frasi chiave), come in un documentario d'autore.
 
 Foto disponibili (scena → cosa mostra):
 ${proprie.map((p) => `${p.scena}: ${p.mostra}${p.persona ? ' [' + p.persona + ']' : ''}`).join('\n')}
 
 Scene da risolvere:
-${orfane.map(([s, i]) => `${i}: narratore «${(s.voce || '').slice(0, 220)}» — doveva mostrare: ${s.soggetto || s.cerca?.[0] || ''}${s.persona ? ' — persona: ' + s.persona : ''}`).join('\n')}
+${gruppo.map(([s, i]) => `${i}: narratore «${(s.voce || '').slice(0, 220)}» — doveva mostrare: ${s.soggetto || s.cerca?.[0] || ''}${s.persona ? ' — persona: ' + s.persona : ''}`).join('\n')}
 
 Per ogni scena una sola di queste soluzioni:
 - {"scena": n, "tipo": "numero", "valore": numero, "prefisso": "", "suffisso": "", "etichetta": "cosa misura, con contesto (es. giorni di trattativa tra Ford e Ferrari)"} → se la frase contiene una cifra importante; il numero compare quando il narratore lo pronuncia, prima si legge l'etichetta
@@ -446,9 +449,11 @@ REGOLA D'ORO DEL TESTO A SCHERMO: chi guarda senza audio deve capire. Il cartell
 Timeline: "anno" cortissimo ("1963" o "10 apr 1963", max 11 caratteri), "testo" di 3-6 parole, titolo che dice l'argomento (es. "La trattativa Ford-Ferrari").
 Usa solo fatti presenti nella frase o certi. Alterna le soluzioni: non più di 2 scene di fila dello stesso tipo.
 Rispondi SOLO con \`\`\`json [ ... ]` });
-    piano = estraiJSON(testo);
-    if (!Array.isArray(piano)) piano = piano.scene || [];
-  } catch (e) { await log('photo_editor', `Regia visiva non riuscita (${String(e.message).slice(0, 80)}): uso cartelli`, 'avviso'); }
+    let r = estraiJSON(testo);
+    if (!Array.isArray(r)) r = r.scene || [];
+    piano.push(...r); break;
+  } catch (e) { if (tent === 2) await log('photo_editor', `Regia visiva: un gruppo di ${gruppo.length} scene non riuscito (${String(e.message).slice(0, 80)}): per quelle uso una frase del narratore`, 'avviso'); }
+  }
 
   const usi = new Map();
   scene.forEach((s) => s.src && usi.set(s.src, (usi.get(s.src) || 0) + 1));
@@ -1128,7 +1133,16 @@ async function main() {
     if (v.fase === 'correzione' && v.piano?.length && v.metadati?.revisione) {
       await caricaMateriali();
       const scene = structuredClone(v.piano);
+      const primaDifetti = difettiScene(scene).length;
       const cambiate = await controlloQualita(v, scene);
+      if (primaDifetti && difettiScene(scene).length >= primaDifetti) {
+        // niente di migliorato: non si rimonta lo stesso video (tempo perso), si torna com'era
+        const { data: ora } = await sb.from('fv_video').select('metadati').eq('id', VID).single();
+        const m = { ...(ora?.metadati || {}) }; delete m.revisione;
+        await fase('approvazione_finale', { metadati: m });
+        await log('controllo', 'Revisione non riuscita: nessuna scena migliorata, il video resta com\'era. Riprova più tardi', 'errore');
+        return;
+      }
       if (cambiate.length) { await salvaMateriali(v, scene); await agenteStoryboard(v, scene, cambiate); }
       const { data: ora } = await sb.from('fv_video').select('metadati').eq('id', VID).single();
       const m = { ...(ora?.metadati || {}) }; delete m.revisione; delete m.pacchetto; delete m.shorts; delete m.shorts_stato;
