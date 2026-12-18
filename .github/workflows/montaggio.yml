@@ -78,7 +78,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: pezzo-${{ matrix.k }}
-          path: motore/out/pezzo-${{ matrix.k }}.mp4
+          path: |
+            motore/out/pezzo-${{ matrix.k }}.mp4
+            motore/out/pezzo-${{ matrix.k }}.wav
           retention-days: 1
           compression-level: 0
 

@@ -773,6 +773,8 @@ async function montaPezzo(k, quanti) {
     outputLocation: path.join(OUT, `pezzo-${k}.mp4`),
     onProgress: ({ progress }) => { const p = Math.round(progress * 100); if (p - ultimo >= 25) { ultimo = p; log('montatore', `Pezzo ${k + 1} di ${quanti}: ${p}%`); } },
   });
+  // anche l'audio del pezzo, qui in parallelo: fatto tutto insieme nell'unione richiedeva più di un'ora sui video lunghi
+  await renderMedia({ composition: comp, serveUrl, inputProps: { video }, codec: 'wav', frameRange: [a, b], outputLocation: path.join(OUT, `pezzo-${k}.wav`) });
   await log('montatore', `Pezzo ${k + 1} di ${quanti} montato`, 'ok');
 }
 
@@ -783,7 +785,13 @@ async function unisciPezzi(v, quanti) {
   const serveUrl = await bundle({ entryPoint: path.join(MOTORE, 'src/index.ts') });
   const comp = await selectComposition({ serveUrl, id: 'Documentario', inputProps: { video } });
   const audio = path.join(OUT, 'audio.wav');
-  await renderMedia({ composition: comp, serveUrl, inputProps: { video }, codec: 'wav', outputLocation: audio });
+  const wavs = Array.from({ length: quanti }, (_, k) => path.join(OUT, 'pezzi', `pezzo-${k}`, `pezzo-${k}.wav`));
+  if (wavs.every((f) => existsSync(f))) {
+    // audio dei pezzi uniti senza ricodifica (PCM: allineamento esatto al fotogramma)
+    const la = path.join(OUT, 'audio.txt');
+    writeFileSync(la, wavs.map((f) => `file '${f}'`).join('\n'));
+    ffmpeg('-f', 'concat', '-safe', '0', '-i', la, '-c', 'copy', audio);
+  } else await renderMedia({ composition: comp, serveUrl, inputProps: { video }, codec: 'wav', outputLocation: audio });
   const lista = path.join(OUT, 'pezzi.txt');
   writeFileSync(lista, Array.from({ length: quanti }, (_, k) => `file '${path.join(OUT, 'pezzi', `pezzo-${k}`, `pezzo-${k}.mp4`)}'`).join('\n'));
   const finale = path.join(OUT, 'documentario.mp4');
