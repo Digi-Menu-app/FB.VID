@@ -96,7 +96,9 @@ export const Capitolo: React.FC<{ numero: number; titolo: string }> = ({ numero,
 };
 
 // Frase chiave: tipografia grande, parole che si accendono una alla volta (con o senza virgolette)
-export const Citazione: React.FC<{ testo: string; autore?: string; virgolette?: boolean }> = ({ testo, autore, virgolette: conVirgolette = true }) => {
+export const Citazione: React.FC<{ testo: string; autore?: string; virgolette?: boolean }> = ({ testo, autore, virgolette }) => {
+  // le virgolette solo per una frase vera di qualcuno (con autore): una frase del narratore non deve sembrare una citazione
+  const conVirgolette = virgolette ?? !!autore;
   const f = useCurrentFrame();
   const { width, height, durationInFrames } = useVideoConfig();
   const verticale = height > width;
