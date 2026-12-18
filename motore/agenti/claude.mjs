@@ -2,10 +2,13 @@
 export const MODELLI = {
   ragiona: 'claude-opus-5-5',   // sceneggiatura e regia: qualità prima di tutto
   lavora: 'claude-sonnet-5-5',  // ricerca e controllo immagini
+  rapido: 'claude-haiku-5-5',   // prima scrematura delle foto: costa 20 volte meno
 };
+// prezzi ufficiali in $ per milione di token (input, output): https://platform.claude.com/docs/en/about-claude/pricing
+const PREZZI = { 'claude-opus-5-5': [4, 20], 'claude-sonnet-5-5': [2, 10], 'claude-haiku-5-5': [0.1, 0.5] };
 
 const attendi = (ms) => new Promise((r) => setTimeout(r, ms));
-export const spesa = { input: 0, output: 0, ricerche: 0 };
+export const spesa = { input: 0, output: 0, ricerche: 0, usd: 0 };
 export const limite = { usd: Infinity }; // tetto di spesa per questo video
 // si controlla PRIMA di iniziare una fase costosa, mai a metà: una fase iniziata si finisce bene, oppure non si inizia
 export function controllaBudget(prossima) {
@@ -80,6 +83,7 @@ export async function chiedi({ model = MODELLI.lavora, system, content, tools, m
     if (!j) throw ultimo;
     spesa.input += j.usage?.input_tokens || 0;
     spesa.output += j.usage?.output_tokens || 0;
+    { const [pi, po] = PREZZI[model] || [4, 20]; const tin = j.usage?.input_tokens || 0; spesa.usd += tin / 1e6 * (tin > 100000 && model.includes('haiku') ? 0.5 : pi) + (j.usage?.output_tokens || 0) / 1e6 * (tin > 100000 && model.includes('haiku') ? 2.5 : po); }
     spesa.ricerche += j.usage?.server_tool_use?.web_search_requests || 0;
     messages.push({ role: 'assistant', content: j.content });
     if (j.stop_reason === 'pause_turn') continue; // la ricerca web non ha finito: si riprende da dove era
@@ -115,4 +119,4 @@ export function estraiJSON(testo) {
   try { return JSON.parse(s); } catch (e) { throw new Error(`JSON non leggibile (${testo.length} caratteri): ${e.message}`); }
 }
 
-export const costoStimato = () => +(spesa.input / 1e6 * 3 + spesa.output / 1e6 * 15 + spesa.ricerche * 0.01).toFixed(2); // stima prudente in $
+export const costoStimato = () => +(spesa.usd + spesa.ricerche * 0.01).toFixed(2); // costo reale per modello + ricerche web

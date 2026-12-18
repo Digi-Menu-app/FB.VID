@@ -537,7 +537,7 @@ async function agentePhotoEditor(v, scene) {
   mkdirSync(path.join(PUB, 'img'), { recursive: true });
   const foto = scene.map((s, i) => [s, i]).filter(([s]) => s.tipo === 'foto' && !s.src);
   await log('photo_editor', `Valuto le immagini di ${foto.length} scene`);
-  const scelte = [], crediti = [], scartate = []; let fatte = 0;
+  const scelte = [], crediti = [], scartate = []; let fatte = 0, rapide = 0, attente = 0;
   await conLimite(foto, 3, async ([s, i]) => {
     const cand = s._cand || [];
     let scelta = null;
@@ -557,7 +557,16 @@ Poi verifica il testo a schermo: "didascalia_ok" è true solo se la didascalia d
       });
       content.push({ type: 'text', text: 'Rispondi SOLO con ```json {"scelta": numero o null, "genere": "documento" o "illustrativa", "qualita": 1-10, "fuoco": {"x": 0-1, "y": 0-1}, "didascalia_ok": true/false, "nome_ok": true/false, "motivo": "breve"}. "fuoco" è il punto più importante da tenere in quadro (per esempio il volto).' });
       try {
-        const j = estraiJSON(await chiedi({ model: MODELLI.lavora, max_tokens: 700, content }));
+        // prima scrematura col modello rapido (20 volte più economico). Si fida solo se è sicuro: documento vero, qualità alta.
+        // Persone da riconoscere, indicazioni di Sule e casi incerti passano al modello migliore.
+        let j = null;
+        if (!s.persona && !s.nota) {
+          try {
+            const r = estraiJSON(await chiedi({ model: MODELLI.rapido, max_tokens: 700, content }));
+            if (Number.isInteger(r.scelta) && cand[r.scelta] && (r.qualita ?? 0) >= 8 && r.genere === 'documento') { j = r; rapide++; }
+          } catch { /* si passa al modello migliore */ }
+        }
+        if (!j) { j = estraiJSON(await chiedi({ model: MODELLI.lavora, max_tokens: 700, content })); attente++; }
         if (Number.isInteger(j.scelta) && cand[j.scelta] && (j.qualita ?? 10) >= 6) scelta = { ...cand[j.scelta], fuoco: j.fuoco, motivo: j.motivo, illustrativa: j.genere === 'illustrativa', didascaliaOk: j.didascalia_ok !== false && j.genere !== 'illustrativa', nomeOk: j.nome_ok !== false && j.genere !== 'illustrativa' };
         else scartate.push(`${i + 1}: ${j.motivo || 'nessun candidato adatto'}`);
       } catch (e) { scartate.push(`${i + 1}: errore di valutazione (${String(e.message || e).slice(0, 140)})`); console.error('Photo Editor scena', i + 1, e); }
@@ -617,7 +626,7 @@ Poi verifica il testo a schermo: "didascalia_ok" è true solo se la didascalia d
   await profondita(scene);
   if (scartate.length) await log('photo_editor', foto.length <= 5 ? `Scartate: ${scartate.join(' · ').slice(0, 280)}` : `Scartate per qualità o pertinenza: ${scartate.length} scene (riuso immagini vicine)`, 'avviso');
   await finisci('photo_editor', { tipo: 'immagini', totale: foto.length, immagini: scelte });
-  await log('photo_editor', `${crediti.length} immagini approvate su ${foto.length} scene`, 'ok');
+  await log('photo_editor', `${crediti.length} immagini approvate su ${foto.length} scene (${rapide} decise dal modello rapido, ${attente} dal modello migliore)`, 'ok');
   return crediti;
 }
 
