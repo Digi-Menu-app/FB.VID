@@ -1,5 +1,5 @@
-import { Sala } from './sala.js?v=14';
-import { vistaOutput, DEMO } from './banco.js?v=14';
+import { Sala } from './sala.js?v=15';
+import { vistaOutput, DEMO } from './banco.js?v=15';
 
 // Chiave pubblicabile: fatta per stare nel browser. I dati sono protetti dalle regole RLS del database.
 const URL_SB = 'https://pwtevmagvvasteqtdpce.supabase.co';
@@ -50,6 +50,18 @@ function installa() {
     <div class="azioni"><button class="btn oro" data-chiudi>Ho capito</button></div>`);
 }
 if ('serviceWorker' in navigator && !window.__SB_MOCK) navigator.serviceWorker.register('sw.js').catch(() => {});
+// controllo versione: se sul server c'è un'app più nuova, si ricarica da sola (anche installata sul telefono)
+const VERSIONE = new URL(import.meta.url).searchParams.get('v') || '0';
+async function controllaVersione() {
+  if (window.__SB_MOCK) return;
+  try {
+    const r = await fetch('versione.json?t=' + Date.now(), { cache: 'no-store' });
+    const { v } = await r.json();
+    if (v && String(v) !== VERSIONE && !mediaInUso(document.body)) location.reload();
+  } catch { /* offline: si riprova dopo */ }
+}
+setTimeout(controllaVersione, 4000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') controllaVersione(); });
 
 const FASI = {
   idea: 'Idea', ricerca: 'Ricerca', copione: 'Copione', approvazione_copione: 'Copione da approvare', scene: 'Scene', voce: 'Voce',
