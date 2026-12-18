@@ -514,8 +514,36 @@ function difettiScene(scene) {
   });
   return [...new Map(dif.map((d) => [d.i, d])).values()];
 }
+// controllo visivo: il modello rapido guarda ogni foto scelta accanto alla frase del narratore e segnala solo gli errori evidenti
+// (epoca sbagliata, soggetto diverso, marchio di un'altra azienda). Costo: pochi centesimi a video
+async function controlloVisivo(v, scene) {
+  const foto = scene.map((s, i) => [s, i]).filter(([s]) => s.tipo === 'foto' && s.src && existsSync(path.join(PUB, s.src)));
+  if (!foto.length || !process.env.ANTHROPIC_API_KEY) return [];
+  mkdirSync(path.join(OUT, 'qv'), { recursive: true });
+  const gruppi = []; for (let k = 0; k < foto.length; k += 8) gruppi.push(foto.slice(k, k + 8));
+  const fuori = [];
+  await conLimite(gruppi, 2, async (g) => {
+    const content = [{ type: 'text', text: `Sei il controllo qualità di un documentario su “${v.titolo}”. Per ogni immagine c'è la frase che il narratore dice mentre si vede. Segnala SOLO gli errori evidenti: epoca chiaramente sbagliata (es. auto moderna in una scena degli anni '60), soggetto diverso da quello di cui si parla (es. un fiume mentre si parla di un calciatore), marchio di un'altra azienda in primo piano, immagine vuota o rovinata. Un'immagine di atmosfera coerente va bene.` }];
+    for (const [s, i] of g) {
+      const mini = path.join(OUT, 'qv', `q${i}.jpg`);
+      try { ffmpeg('-y', '-i', path.join(PUB, s.src), '-vf', 'scale=384:-2', '-q:v', '5', mini); } catch { continue; }
+      content.push({ type: 'text', text: `Immagine ${i}: il narratore dice «${String(s.voce || '').slice(0, 200)}»${s.persona ? ` (persona: ${s.persona})` : ''}` });
+      content.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: readFileSync(mini).toString('base64') } });
+    }
+    content.push({ type: 'text', text: 'Rispondi SOLO con ```json [{"immagine": numero, "motivo": "breve"}] elencando solo le immagini sbagliate (lista vuota se vanno tutte bene).' });
+    try {
+      const r = estraiJSON(await chiedi({ model: MODELLI.rapido, max_tokens: 800, content }));
+      (Array.isArray(r) ? r : []).forEach((x) => { const i = Number(x.immagine); if (g.some(([, k]) => k === i)) fuori.push({ i, motivo: `immagine fuori tema: ${String(x.motivo || '').slice(0, 60)}` }); });
+    } catch (e) { console.log('Controllo visivo non riuscito per un gruppo:', e.message); }
+  });
+  // se segnala troppe foto (oltre un terzo) è più probabile che sbagli lui: in quel caso non si tocca niente
+  if (fuori.length > foto.length / 3) { await log('controllo', `Controllo visivo: ${fuori.length} foto segnalate su ${foto.length}, troppe per fidarsi: le lascio`, 'avviso'); return []; }
+  if (fuori.length) await log('controllo', `Controllo visivo: ${fuori.length} foto fuori tema su ${foto.length}`, 'avviso');
+  return fuori;
+}
 async function controlloQualita(v, scene) {
-  const dif = difettiScene(scene);
+  const visivi = await controlloVisivo(v, scene).catch(() => []);
+  const dif = [...new Map([...difettiScene(scene), ...visivi].map((d) => [d.i, d])).values()];
   if (!dif.length) { await log('controllo', 'Controllo qualità: tutte le scene rispettano le regole', 'ok'); return []; }
   await log('controllo', `Controllo qualità: ${dif.length} scene da migliorare (${dif.slice(0, 4).map((d) => `scena ${d.i + 1}: ${d.motivo}`).join(' · ')}${dif.length > 4 ? ' …' : ''}). Il resto resta com'è`, 'avviso');
   const orig = v.scene?.scene || v.scene || [];
@@ -833,7 +861,7 @@ async function chiaviNotifiche() {
   await sb.from('fv_impostazioni').upsert({ chiave: 'notifiche', valore: { public_key: k.publicKey } });
   return k;
 }
-async function notifica(titolo, testo, pagina = 'produzioni') {
+async function notifica(titolo, testo, pagina = 'oggi') {
   try {
     const k = await chiaviNotifiche();
     webpush.setVapidDetails('mailto:mondogossip4@gmail.com', k.publicKey, k.privateKey);
@@ -1067,8 +1095,29 @@ async function immagini(v, scene) {
 }
 
 let ancora = false; // c'è altro da fare dopo questo giro?
+// riassunto del mattino sul telefono, una volta al giorno dopo le 8 (ora delle Canarie = UTC d'inverno)
+async function riassuntoDelMattino() {
+  const ora = new Date(); if (ora.getUTCHours() < 8) return;
+  const oggi = ora.toISOString().slice(0, 10);
+  const { data: r } = await sb.from('fv_impostazioni').select('valore').eq('chiave', 'riassunto').maybeSingle();
+  if (r?.valore?.ultimo === oggi) return;
+  const { data: vs } = await sb.from('fv_video').select('titolo,fase,metadati').neq('fase', 'scartato');
+  const conta = (f) => (vs || []).filter(f).length;
+  const daGuardare = conta((x) => ['approvazione_finale', 'approvazione_progetto', 'approvazione_storyboard', 'approvazione_copione'].includes(x.fase));
+  const pronti = conta((x) => x.fase === 'pronto' && x.metadati?.pacchetto);
+  const fermi = conta((x) => x.fase === 'errore');
+  const inLavoro = conta((x) => FASI_LAVORO.includes(x.fase) || x.fase === 'in_montaggio');
+  const spesa = await spesaDelMese();
+  const { data: red } = await sb.from('fv_impostazioni').select('valore').eq('chiave', 'redazione').maybeSingle();
+  const budget = red?.valore?.budget_mese_usd || 20;
+  const parti = [daGuardare && `${daGuardare} da guardare`, pronti && `${pronti} pronti da pubblicare`, inLavoro && `${inLavoro} in lavorazione`, fermi && `⚠️ ${fermi} fermi`].filter(Boolean);
+  await notifica('Buongiorno ☀️ FB.VID', `${parti.length ? parti.join(' · ') : 'Niente da fare per te oggi'} · spesa ${spesa.toFixed(2).replace('.', ',')}/${budget} $`, 'oggi');
+  await sb.from('fv_impostazioni').upsert({ chiave: 'riassunto', valore: { ultimo: oggi } }, { onConflict: 'chiave' });
+}
+
 async function main() {
   await chiaviNotifiche().catch(() => {});
+  await riassuntoDelMattino().catch((e) => console.log('Riassunto:', e.message));
   await supervisore().catch((e) => console.log('Supervisore:', e.message));
   let { data: lista } = await sb.from('fv_video').select('*').in('fase', FASI_LAVORO).order('aggiornato_il').limit(1);
   if (!lista?.[0]) {
