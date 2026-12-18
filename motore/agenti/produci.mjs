@@ -880,8 +880,10 @@ async function registraSpesa(nota) {
 }
 async function spesaDelMese() {
   const inizio = new Date(); inizio.setUTCDate(1); inizio.setUTCHours(0, 0, 0, 0);
-  const { data } = await sb.from('fv_spese').select('usd').gte('creato_il', inizio.toISOString());
-  return (data || []).reduce((a, x) => a + Number(x.usd), 0);
+  const { data, error } = await sb.from('fv_spese').select('usd').gte('creato_il', inizio.toISOString());
+  // se il conto non si riesce a leggere non si spende: meglio fermarsi un giro che sforare il budget
+  if (error || !data) throw new Error(`Non riesco a leggere la spesa del mese (${error?.message || 'nessun dato'}): niente spese in questo giro`);
+  return data.reduce((a, x) => a + Number(x.usd), 0);
 }
 
 // ---------- SUPERVISORE: a ogni giro controlla che la catena sia sana (niente video bloccati, limiti rispettati) ----------
