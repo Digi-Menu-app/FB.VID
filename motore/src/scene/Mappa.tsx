@@ -61,7 +61,7 @@ export const Mappa: React.FC<{ zona: "italia" | "europa" | "mondo"; punti: Punto
   const terra = useEntrata(0, 20);
 
   // percorso animato tra i punti (arco geodetico campionato)
-  const durPerc = durationInFrames * 0.55;
+  const durPerc = Math.max(2, durationInFrames * 0.55);
   const tPerc = interpolate(f, [18, 18 + durPerc], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp", easing: ease });
   const segmenti: string[] = [];
   if (percorso && punti.length > 1) {

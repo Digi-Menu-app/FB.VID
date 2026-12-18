@@ -14,7 +14,7 @@ export const Timeline: React.FC<{ titolo?: string; eventi: { anno: string; testo
   const verticale = height > width;
   const n = eventi.length;
   const t0 = 14;
-  const passo = (durationInFrames - t0 - 30) / n;
+  const passo = Math.max(2, (durationInFrames - t0 - 30) / n); // scene brevi: mai un intervallo nullo o negativo
   const avanz = interpolate(f, [t0, t0 + passo * n], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp", easing: ease });
   const tit = useEntrata(0, 18);
   const camera = interpolate(f, [0, durationInFrames], [1.0, 1.05]);

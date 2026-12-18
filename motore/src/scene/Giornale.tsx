@@ -74,8 +74,9 @@ export const Numero: React.FC<{ valore: number; prefisso?: string; suffisso?: st
   const ritardo = Math.max(0, Math.min(dal - 8, dTot - 60));
   const f = fv - ritardo;
   const durationInFrames = dTot - ritardo;
-  const attesa = ritardo > 0 ? interpolate(fv, [6, 20, ritardo - 4, ritardo + 8], [0, 1, 1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }) : 0;
-  const fine = Math.min(64, durationInFrames - 24);
+  // se il numero arriva subito (meno di 26 frame) non c'è tempo per mostrare prima l'etichetta da sola
+  const attesa = ritardo >= 26 ? interpolate(fv, [6, 20, ritardo - 4, ritardo + 8], [0, 1, 1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }) : 0;
+  const fine = Math.max(9, Math.min(64, durationInFrames - 24));
   const p = interpolate(f, [8, fine], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp", easing: ease });
   const dec = decimaliDi(valore);
   const anno = !separatore || (Number.isInteger(valore) && valore >= 1000 && valore <= 2100 && !suffisso && !prefisso);
