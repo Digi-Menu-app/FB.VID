@@ -84,7 +84,11 @@ export const Numero: React.FC<{ valore: number; prefisso?: string; suffisso?: st
   const arrivo = interpolate(f, [fine, fine + 10], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
   const e = useEntrata(fine - 6, 22);
   const z = interpolate(f, [0, durationInFrames], [1, 1.05]);
-  const lungo = (prefisso + testo + suffisso).length > 9;
+  // un suffisso fatto di parole ("paia al giorno") va su una riga sua, più piccola: il numero grande non esce mai dallo schermo
+  const sfxParole = (suffisso || '').trim().length > 3;
+  const grande = `${prefisso}${testo}${sfxParole ? '' : suffisso}`;
+  const base = verticale ? 210 : grande.length > 9 ? 220 : 280;
+  const dimensione = Math.min(base, ((verticale ? 940 : 1720) / Math.max(1, grande.length)) / 0.62);
   return (
     <AbsoluteFill>
       <Fondo />
@@ -97,9 +101,10 @@ export const Numero: React.FC<{ valore: number; prefisso?: string; suffisso?: st
         {/* anello di luce che si chiude all'arrivo */}
         <div style={{ position: "absolute", width: 760, height: 760, borderRadius: "50%", border: "1px solid rgba(212,162,76,0.25)", transform: `scale(${0.8 + 0.2 * p})`, opacity: 0.6 * (1 - arrivo * 0.5) }} />
         <div style={{ position: "absolute", width: 760, height: 760, borderRadius: "50%", background: `conic-gradient(rgba(247,220,151,0.55) ${p * 360}deg, transparent 0deg)`, WebkitMask: "radial-gradient(circle, transparent 378px, #000 379px, #000 381px, transparent 382px)", mask: "radial-gradient(circle, transparent 378px, #000 379px, #000 381px, transparent 382px)" }} />
-        <div style={{ fontFamily: TEMA.fontTitolo, fontWeight: 900, fontSize: verticale ? 210 : lungo ? 220 : 280, letterSpacing: -4, fontVariantNumeric: "tabular-nums", lineHeight: 1, transform: `scale(${1 + 0.04 * Math.sin(arrivo * Math.PI)})`, ...oro(f) }}>
-          {prefisso}{testo}{suffisso}
+        <div style={{ fontFamily: TEMA.fontTitolo, fontWeight: 900, fontSize: dimensione, letterSpacing: -4, fontVariantNumeric: "tabular-nums", lineHeight: 1, whiteSpace: "nowrap", transform: `scale(${1 + 0.04 * Math.sin(arrivo * Math.PI)})`, ...oro(f) }}>
+          {grande}
         </div>
+        {sfxParole && <div style={{ fontFamily: TEMA.fontTitolo, fontWeight: 700, fontSize: Math.round(dimensione * 0.34), lineHeight: 1.1, marginTop: 6, textAlign: "center", maxWidth: verticale ? 900 : 1500, opacity: arrivo, ...oro(f) }}>{suffisso.trim()}</div>}
         <div style={{ display: "flex", alignItems: "center", gap: 18, margin: "34px 0 26px" }}>
           <div style={{ width: 130 * e, height: 1, background: TEMA.accento }} />
           <div style={{ width: 7, height: 7, background: TEMA.accento, transform: `rotate(45deg) scale(${e})` }} />
