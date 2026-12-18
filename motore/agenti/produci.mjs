@@ -1050,7 +1050,7 @@ async function misuraMateriale(idea) {
   const vuoti = perTermine.filter((x) => x.n < 5).length;
   const ok = foto >= 300 && coperti >= perTermine.length - 1 && vuoti === 0;
   const nota = `${ok ? 'Materiale verificato' : 'Materiale scarso'}: ~${foto} foto su Commons (${coperti}/${perTermine.length} argomenti ben coperti), ${video} filmati Pixabay`;
-  return { ok, foto, video, coperti, nota, debole: perTermine.filter((x) => x.n < 25).map((x) => x.q) };
+  return { ok, foto, video, coperti, nota, debole: perTermine.filter((x) => x.n < 25).map((x) => x.q), dettaglio: perTermine };
 }
 
 async function scout(c) {
@@ -1477,21 +1477,22 @@ async function lavoroShort() {
 }
 
 // controllo del materiale su tutte le idee in lista (nessun costo API Claude)
-async function verificaIdee() {
+async function verificaIdee(soloMisura = false) {
   // ricontrollo severo di tutte le storie in attesa: per ognuna 6 termini precisi (marchio, fondatore, prodotto, sede, pubblicità, evento)
   // scritti dal modello rapido (frazioni di centesimo), poi si contano le foto vere su Commons (gratis)
-  const { data: idee } = await sb.from('fv_idee').select('*').in('stato', ['proposta', 'approvata']);
+  let { data: idee } = await sb.from('fv_idee').select('*').in('stato', soloMisura ? ['proposta', 'approvata', 'fatta'] : ['proposta', 'approvata']);
   for (const x of idee || []) {
     let cerca = [];
     try {
-      const domanda = (modello) => chiedi({ model: modello, max_tokens: 300, content: `Storia per un documentario: “${x.titolo}”. ${x.descrizione || ''}\nScrivi 6 termini di ricerca precisi per Wikimedia Commons, come li scriverebbe un archivista: il marchio, il fondatore o protagonista, il prodotto più famoso, la sede o fabbrica, una pubblicità o un oggetto d'epoca, l'evento chiave. Rispondi SOLO con \`\`\`json ["...", "..."]` });
+      const domanda = (modello) => chiedi({ model: modello, max_tokens: 300, content: `Storia per un documentario: “${x.titolo}”. ${x.descrizione || ''}\nScrivi 6 termini di ricerca per Wikimedia Commons, CORTI (1-3 parole, come i titoli delle categorie di Commons): il marchio, il fondatore o protagonista, il prodotto più famoso, la sede o fabbrica, un oggetto d'epoca, l'evento chiave. Esempi buoni: "Enzo Ferrari", "Ferrari 250 GTO", "Maranello", "24 Hours of Le Mans 1966". Niente frasi lunghe. Rispondi SOLO con \`\`\`json ["...", "..."]` });
       let r; try { r = estraiJSON(await domanda(MODELLI.rapido)); } catch { r = estraiJSON(await domanda(MODELLI.lavora)); } // se il rapido non risponde, il migliore
       if (Array.isArray(r)) cerca = r.map(String).slice(0, 6);
     } catch (e) { console.log('Termini non disponibili:', e.message); }
     const m = await misuraMateriale({ ...x, cerca });
     const pulito = String(x.motivo || '').split(' · ').filter((p) => !/^(Materiale verificato|Materiale scarso|Scartata)/.test(p)).join(' · ');
     console.log(`${m.ok ? 'OK ' : 'NO '} ${x.titolo} → ${m.nota}${m.debole.length ? ' · deboli: ' + m.debole.join(', ') : ''}`);
-    if (m.incerto) continue;
+    console.log(`MISURA ${x.titolo.slice(0, 30)} | ${JSON.stringify(m.dettaglio || [])}`);
+    if (m.incerto || soloMisura) continue;
     if (m.ok) await sb.from('fv_idee').update({ motivo: `${pulito} · ${m.nota} (controllo severo)`.replace(/^ · /, '') }).eq('id', x.id);
     else {
       await sb.from('fv_idee').update({ stato: 'scartata', motivo: `${pulito} · Scartata: poche foto vere (${m.nota}${m.debole.length ? `; mancano: ${m.debole.join(', ')}` : ''})`.replace(/^ · /, '') }).eq('id', x.id);
@@ -1528,5 +1529,6 @@ if (MODO === 'pezzo' || MODO === 'unisci') lavoroPezzi().then(() => MODO === 'un
 else if (MODO === 'prepara') lineaMontaggio();
 else if (MODO === 'short') lavoroShort();
 else if (MODO === 'pacchetto') lavoroPacchetto();
+else if (MODO === 'taratura') verificaIdee(true).catch((e) => { console.error(e); process.exitCode = 1; });
 else if (MODO === 'verifica-idee') verificaIdee().catch((e) => { console.error(e); process.exitCode = 1; });
 else main().then(async () => { if (ancora) { const ok = await avvia('produzione.yml'); console.log(ok ? 'Prossimo giro avviato' : 'Prossimo giro: aspetto il giro programmato'); } });

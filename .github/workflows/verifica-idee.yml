@@ -2,6 +2,10 @@ name: Verifica materiale delle idee FB.VID
 
 on:
   workflow_dispatch:
+    inputs:
+      modo:
+        description: 'verifica-idee oppure taratura (solo misura, non scarta niente)'
+        default: 'verifica-idee'
 
 jobs:
   verifica:
@@ -25,4 +29,4 @@ jobs:
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-        run: node agenti/produci.mjs verifica-idee
+        run: node agenti/produci.mjs ${{ inputs.modo || 'verifica-idee' }}
