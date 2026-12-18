@@ -1,5 +1,5 @@
-import { Sala } from './sala.js?v=20';
-import { vistaOutput, DEMO } from './banco.js?v=20';
+import { Sala } from './sala.js?v=21';
+import { vistaOutput, DEMO } from './banco.js?v=21';
 
 // Chiave pubblicabile: fatta per stare nel browser. I dati sono protetti dalle regole RLS del database.
 const URL_SB = 'https://pwtevmagvvasteqtdpce.supabase.co';
@@ -208,7 +208,8 @@ function muoviLuce(p) {
 function trascinaVia(el, chiudi, { soglia = 110 } = {}) {
   let y0 = null, dy = 0, t0 = 0;
   el.addEventListener('touchstart', (e) => {
-    if (el.scrollTop > 2 || e.target.closest('input,textarea,select,.banco-tab,video')) return;
+    if (el.scrollTop > 2 || e.target.closest('input,textarea,select,.banco-tab,video,button,a')) return;
+    if (e.touches[0].clientY - el.getBoundingClientRect().top > 90) return; // si trascina solo dalla maniglia in alto: scorrendo il contenuto il foglio non deve ballare
     y0 = e.touches[0].clientY; dy = 0; t0 = Date.now(); el.style.transition = 'none';
   }, { passive: true });
   el.addEventListener('touchmove', (e) => {
@@ -308,22 +309,29 @@ async function caricaTutto() {
   aggiornaTesta();
 }
 
+// i cambiamenti arrivano a raffica (la tua modifica + gli eventi in tempo reale): si ridisegna una volta sola
+let ricaricaT = null, aggiornaT = null;
+function ricarica(dopo) {
+  clearTimeout(ricaricaT);
+  ricaricaT = setTimeout(async () => { await caricaTutto(); (dopo || aggiorna)(); }, 350);
+}
+function aggiornaPresto() { clearTimeout(aggiornaT); aggiornaT = setTimeout(aggiorna, 400); }
 function ascolta() {
   sb.channel('fabbrica')
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'fv_video' }, async () => { await caricaTutto(); aggiorna(); })
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'fv_agenti' }, async () => { await caricaTutto(); if (S.pagina === 'ufficio') PAGINE.ufficio(); else aggiorna(); })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'fv_video' }, () => ricarica())
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'fv_agenti' }, () => ricarica(() => { if (S.pagina === 'ufficio') PAGINE.ufficio(); else aggiorna(); }))
     .on('postgres_changes', { event: '*', schema: 'public', table: 'fv_agente_lavoro' }, (p) => {
       const n = p.new; if (!n?.id) return;
       const i = S.lavori.findIndex((x) => x.id === n.id); i >= 0 ? (S.lavori[i] = n) : S.lavori.push(n);
       aggiornaTesta();
-      aggiorna();
+      aggiornaPresto();
     })
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'fv_registro' }, (p) => {
       if (S.pagina === 'ufficio' && p.new.video_id === S.videoUfficio && !S.demo) {
         ufficio?.fumetto(p.new.agente, p.new.messaggio);
         caricaFeed();
       }
-      if ($('.cassetto')) apriVideo($('.cassetto').dataset.id);
+      if ($('.cassetto')) aggiornaPresto();
     })
     .subscribe();
 }
@@ -851,8 +859,15 @@ async function apriVideo(id) {
     if (b.dataset.costo && !confirm('Questo video non ha lo storyboard salvato: gli agenti rifanno tutte le immagini (circa 1,5 $) e il montaggio. Continuare?')) return;
     if (b.dataset.fase === 'scartato' && !confirm('Scartare questo video? Gli agenti ne prepareranno un altro al suo posto.')) return;
     if (b.dataset.fase === 'scene') await salva();
-    await sb.from('fv_video').update({ fase: b.dataset.fase, errore: null }).eq('id', v.id);
-    await caricaTutto(); aggiorna();
+    if (c._occupato) return; c._occupato = true;
+    $$('[data-fase]', c).forEach((x) => (x.disabled = true)); b.textContent = 'Un attimo…'; vibra();
+    const { error } = await sb.from('fv_video').update({ fase: b.dataset.fase, errore: null }).eq('id', v.id);
+    c._occupato = false;
+    if (error) { toast('Non riuscito: riprova'); $$('[data-fase]', c).forEach((x) => (x.disabled = false)); c._html = ''; return apriVideo(v.id); }
+    const fatto = { pronto: 'Approvato: è tra i pronti', pubblicato: 'Segnato come pubblicato', scartato: 'Scartato', ricerca: 'Approvato: gli agenti partono', scene: 'Copione approvato: si continua', montaggio: 'Approvato: si monta' }[b.dataset.fase];
+    const v2 = S.video.find((x) => x.id === v.id); if (v2) v2.fase = b.dataset.fase; // subito, senza aspettare il server
+    if (fatto) { toast(fatto); c.remove(); }
+    ricarica();
   }));
 }
 
@@ -950,9 +965,14 @@ function guardaVideo(id) {
     if (a === 'scheda') { chiudi(); return apriVideo(v.id); }
     if (a === 'correggi') { await sb.from('fv_video').update({ fase: 'approvazione_storyboard' }).eq('id', v.id); chiudi(); await caricaTutto(); return apriVideo(v.id); }
     if (a === 'scartato' && !confirm('Scartare questo video? Gli agenti ne prepareranno un altro al suo posto.')) return;
-    await sb.from('fv_video').update({ fase: a, errore: null }).eq('id', v.id);
+    if (m._occupato) return; m._occupato = true; $$('[data-a]', m).forEach((x) => (x.disabled = true)); b.textContent = 'Un attimo…';
+    const { error } = await sb.from('fv_video').update({ fase: a, errore: null }).eq('id', v.id);
+    m._occupato = false;
+    if (error) { $$('[data-a]', m).forEach((x) => (x.disabled = false)); return toast('Non riuscito: riprova'); }
+    v.fase = a;
     vibra(); chiudi(); toast({ pronto: 'Approvato: è tra i pronti', pubblicato: 'Segnato come pubblicato', scartato: 'Scartato', approvazione_finale: 'Rimesso da guardare' }[a] || 'Fatto');
-    await caricaTutto(); if (S.pagina === 'archivio') paginaArchivio();
+    if (S.pagina === 'archivio') paginaArchivio();
+    ricarica(() => { if (S.pagina === 'archivio') paginaArchivio(); else aggiorna(); });
   })); });
 }
 
