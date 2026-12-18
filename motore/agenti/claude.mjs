@@ -6,7 +6,14 @@ export const MODELLI = {
 
 const attendi = (ms) => new Promise((r) => setTimeout(r, ms));
 export const spesa = { input: 0, output: 0, ricerche: 0 };
-export const limite = { usd: Infinity }; // tetto di spesa per questo giro: oltre si ferma
+export const limite = { usd: Infinity }; // tetto di spesa per questo video
+// si controlla PRIMA di iniziare una fase costosa, mai a metà: una fase iniziata si finisce bene, oppure non si inizia
+export function controllaBudget(prossima) {
+  if (costoStimato() >= limite.usd) {
+    const e = new Error(`Budget del video raggiunto (${costoStimato()} $ su ${limite.usd} $) prima di: ${prossima}. Il lavoro fatto è salvato: aggiungi budget e riprende da qui.`);
+    e.budget = true; throw e;
+  }
+}
 
 // Legge la risposta in streaming: arriva a pezzi, così le risposte lunghe (anche 10+ minuti) non vanno in timeout
 async function leggiStream(r) {
@@ -47,7 +54,8 @@ async function leggiStream(r) {
 export async function chiedi({ model = MODELLI.lavora, system, content, tools, max_tokens = 8000 }) {
   const key = process.env.ANTHROPIC_API_KEY;
   if (!key) throw new Error('Manca il segreto ANTHROPIC_API_KEY');
-  if (costoStimato() >= limite.usd) { const e = new Error(`Budget superato: ${costoStimato()} $ su ${limite.usd} $ previsti per questo video. Mi fermo: decidi tu se continuare.`); e.budget = true; throw e; }
+  // freno di sicurezza solo contro spese fuori controllo (il doppio del previsto): il tetto normale si controlla tra una fase e l'altra
+  if (costoStimato() >= limite.usd * 2) { const e = new Error(`Spesa fuori controllo: ${costoStimato()} $ (previsti ${limite.usd} $). Mi fermo.`); e.budget = true; throw e; }
   const messages = [{ role: 'user', content }];
   let accumulato = '', continuazioni = 0;
   for (let giro = 0; giro < 16; giro++) {

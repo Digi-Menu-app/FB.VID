@@ -13,7 +13,7 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, statSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { chiedi, estraiJSON, MODELLI, costoStimato, limite } from './claude.mjs';
+import { chiedi, estraiJSON, MODELLI, costoStimato, limite, controllaBudget } from './claude.mjs';
 import { agenteRicercatore, agenteSceneggiatore, agenteRegista, agenteScout } from './scrittura.mjs';
 import webpush from 'web-push';
 
@@ -813,7 +813,7 @@ async function supervisore() {
 }
 
 // ---------- CERVELLO: quando non c'è lavoro in corso decide cosa fare (scout, nuova produzione, oppure niente) ----------
-const COSTO_VIDEO = 3.5; // stima prudente di un video completo
+const COSTO_VIDEO = 4.5; // costo reale misurato: circa 4,1 $ a video
 async function pianifica() {
   const { data: red } = await sb.from('fv_impostazioni').select('valore').eq('chiave', 'redazione').maybeSingle();
   const R = { attiva: true, magazzino: 3, budget_mese_usd: 20, idee_minime: 5, ...(red?.valore || {}) };
@@ -905,6 +905,7 @@ const FASI_LAVORO = ['ricerca', 'copione', 'scene', 'voce', 'immagini_da_capo', 
 const testoDeiCrediti = (crediti) => crediti.map((c) => `Scena ${c.scena}: ${c.fonte}${c.autore ? ' — ' + c.autore : ''}${c.licenza ? ' (' + c.licenza + ')' : ''}${c.pagina ? ' ' + c.pagina : ''}`).join('\n');
 
 async function immagini(v, scene) {
+  controllaBudget('ricerca e scelta delle immagini');
   await fase('immagini');
   await agenteArchivista(v, scene);
   const crediti = await agentePhotoEditor(v, scene);
@@ -956,6 +957,7 @@ async function main() {
     if (v.fase === 'ricerca' || v.fase === 'copione') {
       const dossier = v.fase === 'copione' && v.ricerca ? v.ricerca : await agenteRicercatore(h, v);
       ripresa = 'copione';
+      controllaBudget('copione');
       await fase('copione');
       await agenteSceneggiatore(h, { ...v, ricerca: dossier }, dossier);
       if (!v.automatico) {
@@ -1020,6 +1022,7 @@ async function main() {
 
     // 4) produzione: regia (se serve), voce, immagini, storyboard → si ferma per l'approvazione di Sule
     if (v.fase === 'scene') {
+      controllaBudget('regia');
       await agenteRegista(h, v);
       ripresa = 'voce';
       await fase('voce');
