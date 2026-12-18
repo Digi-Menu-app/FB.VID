@@ -27,7 +27,7 @@ jobs:
         env:
           SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
         run: |
-          n=$(curl -s "https://pwtevmagvvasteqtdpce.supabase.co/rest/v1/fv_video?fase=in.(ricerca,copione,scene,voce,immagini_da_capo,correzione,montaggio)&select=id" \
+          n=$(curl -s "https://pwtevmagvvasteqtdpce.supabase.co/rest/v1/fv_video?fase=in.(progetto,ricerca,copione,scene,voce,immagini_da_capo,correzione,montaggio)&select=id" \
             -H "apikey: $SUPABASE_SERVICE_KEY" -H "Authorization: Bearer $SUPABASE_SERVICE_KEY" | grep -o '"id"' | wc -l)
           echo "Produzioni in attesa: $n"
           echo "n=$n" >> "$GITHUB_OUTPUT"

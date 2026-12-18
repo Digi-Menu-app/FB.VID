@@ -14,7 +14,7 @@ import { mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, statSync, r
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chiedi, estraiJSON, MODELLI, costoStimato, limite, controllaBudget } from './claude.mjs';
-import { agenteRicercatore, agenteSceneggiatore, agenteRegista, agenteScout } from './scrittura.mjs';
+import { agenteRicercatore, agenteSceneggiatore, agenteRegista, agenteScout, agenteProgetto } from './scrittura.mjs';
 import webpush from 'web-push';
 
 const QUI = path.dirname(fileURLToPath(import.meta.url));
@@ -913,10 +913,10 @@ async function pianifica() {
       await sb.from('fv_registro').insert({ agente: 'cervello', livello: 'avviso', messaggio: `“${x.titolo}” scartata prima di iniziare: poco materiale visivo (~${m.foto} foto, ${m.video} filmati)` });
     }
     if (!scelta) continue;
-    const { data: nuovo, error } = await sb.from('fv_video').insert({ titolo: scelta.titolo, argomento: scelta.descrizione, canale_id: c.id, automatico: true, fase: 'ricerca' }).select().single();
+    const { data: nuovo, error } = await sb.from('fv_video').insert({ titolo: scelta.titolo, argomento: scelta.descrizione, canale_id: c.id, automatico: true, fase: 'progetto' }).select().single();
     if (error) { console.log('Nuova produzione non creata:', error.message); return; }
     await sb.from('fv_idee').update({ stato: 'in_produzione', video_id: nuovo.id }).eq('id', scelta.id);
-    await sb.from('fv_registro').insert({ video_id: nuovo.id, agente: 'cervello', livello: 'info', messaggio: `Nuova produzione automatica: “${scelta.titolo}” (punteggio ${scelta.punteggio || '—'})` });
+    await sb.from('fv_registro').insert({ video_id: nuovo.id, agente: 'cervello', livello: 'info', messaggio: `Nuovo progetto da preparare: “${scelta.titolo}” (punteggio ${scelta.punteggio || '—'})` });
     return true; // si parte subito in questo stesso giro
   }
 }
@@ -983,7 +983,7 @@ async function scout(c) {
 
 // ---------- regia del lavoro (il Cervello di oggi: segue le fasi) ----------
 // ricerca → copione → [Sule approva] → regia, voce, immagini → STORYBOARD → [Sule approva o segna scene da correggere] → montaggio → [Sule approva]
-const FASI_LAVORO = ['ricerca', 'copione', 'scene', 'voce', 'immagini_da_capo', 'correzione', 'montaggio'];
+const FASI_LAVORO = ['progetto', 'ricerca', 'copione', 'scene', 'voce', 'immagini_da_capo', 'correzione', 'montaggio'];
 
 const testoDeiCrediti = (crediti) => crediti.map((c) => `Scena ${c.scena}: ${c.fonte}${c.autore ? ' — ' + c.autore : ''}${c.licenza ? ' (' + c.licenza + ')' : ''}${c.pagina ? ' ' + c.pagina : ''}`).join('\n');
 
@@ -1036,6 +1036,23 @@ async function main() {
   let ripresa = v.fase;
   ancora = true;
   try {
+    // 0) progetto: scheda del video + foto di esempio + costo stimato → si ferma finché Sule non approva (costa pochi centesimi)
+    if (v.fase === 'progetto') {
+      await log('cervello', 'Preparo il progetto del video da farti approvare');
+      const p = await agenteProgetto(h, v);
+      const m = await misuraMateriale({ titolo: v.titolo, cerca: p.cerca });
+      const esempi = [];
+      for (const q of (p.cerca || []).slice(0, 4)) {
+        try { for (const x of await cercaCommons(q, 2)) if (esempi.length < 8 && !esempi.some((e) => e.url === x.url)) esempi.push({ url: x.url, titolo: x.titolo, pagina: x.pagina }); } catch { /* si va avanti */ }
+      }
+      const { data: bud } = await sb.from('fv_impostazioni').select('valore').eq('chiave', 'budget').maybeSingle();
+      const progetto = { ...p, materiale: m.nota, materiale_ok: m.ok, esempi, costo_stimato: `circa ${String(COSTO_VIDEO).replace('.', ',')} $ di Claude + la voce ElevenLabs`, preparato_il: new Date().toISOString() };
+      await fase('approvazione_progetto', { metadati: { ...(v.metadati || {}), progetto } });
+      await log('cervello', `Progetto pronto: guardalo e approvalo prima che si spendano crediti (${m.nota})`, 'avviso');
+      await notifica('Nuovo progetto da approvare 📋', `“${v.titolo}”: leggi la scheda e decidi se produrlo`);
+      return;
+    }
+
     // 1) ricerca e copione → si ferma per l'approvazione di Sule
     if (v.fase === 'ricerca' || v.fase === 'copione') {
       const dossier = v.fase === 'copione' && v.ricerca ? v.ricerca : await agenteRicercatore(h, v);

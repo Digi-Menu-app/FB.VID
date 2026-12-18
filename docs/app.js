@@ -1,5 +1,5 @@
-import { Sala } from './sala.js?v=19';
-import { vistaOutput, DEMO } from './banco.js?v=19';
+import { Sala } from './sala.js?v=20';
+import { vistaOutput, DEMO } from './banco.js?v=20';
 
 // Chiave pubblicabile: fatta per stare nel browser. I dati sono protetti dalle regole RLS del database.
 const URL_SB = 'https://pwtevmagvvasteqtdpce.supabase.co';
@@ -64,21 +64,21 @@ setTimeout(controllaVersione, 4000);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') controllaVersione(); });
 
 const FASI = {
-  idea: 'Idea', ricerca: 'Ricerca', copione: 'Copione', approvazione_copione: 'Copione da approvare', scene: 'Scene', voce: 'Voce',
+  idea: 'Idea', progetto: 'Progetto', approvazione_progetto: 'Progetto da approvare', ricerca: 'Ricerca', copione: 'Copione', approvazione_copione: 'Copione da approvare', scene: 'Scene', voce: 'Voce',
   immagini: 'Immagini', montaggio: 'Montaggio', controllo: 'Controllo', approvazione_finale: 'Video da approvare',
   approvazione_storyboard: 'Storyboard da approvare', correzione: 'Correzione scene', immagini_da_capo: 'Immagini da capo', in_montaggio: 'In montaggio',
   pronto: 'Pronto', pubblicato: 'Pubblicato', errore: 'Errore', scartato: 'Scartato',
 };
 const COLONNE = [
   { nome: 'Idee', fasi: ['idea'] },
-  { nome: 'In lavorazione', fasi: ['ricerca', 'copione', 'scene', 'voce', 'immagini', 'immagini_da_capo', 'correzione', 'montaggio', 'in_montaggio', 'controllo'] },
-  { nome: 'Tocca a te', fasi: ['approvazione_copione', 'approvazione_storyboard', 'approvazione_finale', 'errore'] },
+  { nome: 'In lavorazione', fasi: ['progetto', 'ricerca', 'copione', 'scene', 'voce', 'immagini', 'immagini_da_capo', 'correzione', 'montaggio', 'in_montaggio', 'controllo'] },
+  { nome: 'Tocca a te', fasi: ['approvazione_progetto', 'approvazione_copione', 'approvazione_storyboard', 'approvazione_finale', 'errore'] },
   { nome: 'Pronti', fasi: ['pronto'] },
   { nome: 'Pubblicati', fasi: ['pubblicato'] },
 ];
 const DOVE = { claude: 'Claude API · Supabase', github: 'GitHub Actions', manuale: 'Manuale' };
 const STATO = { in_attesa: 'In attesa', al_lavoro: 'Al lavoro', fatto: 'Fatto', errore: 'Errore' };
-const chipFase = (f) => `<span class="chip ${['approvazione_copione', 'approvazione_storyboard', 'approvazione_finale'].includes(f) ? '' : f === 'errore' ? 'err' : ['pronto', 'pubblicato'].includes(f) ? 'ok' : f === 'idea' ? 'mute' : 'run'}"><i></i>${FASI[f]}</span>`;
+const chipFase = (f) => `<span class="chip ${['approvazione_progetto', 'approvazione_copione', 'approvazione_storyboard', 'approvazione_finale'].includes(f) ? '' : f === 'errore' ? 'err' : ['pronto', 'pubblicato'].includes(f) ? 'ok' : f === 'idea' ? 'mute' : 'run'}"><i></i>${FASI[f]}</span>`;
 
 // ---------- stato dell'app ----------
 const S = { canali: [], canale: (() => { try { return localStorage.getItem('fbvid_canale'); } catch { return null; } })(), utente: null, agenti: [], video: [], lavori: [], pagina: 'ufficio', videoUfficio: null, agenteSel: null, demo: null, feedDemo: [], demoOut: {}, pin: null };
@@ -303,7 +303,7 @@ async function caricaTutto() {
   ]);
   if (v.error) { $('#pagina').innerHTML = '<div class="vuoto">Questo account non ha accesso a FB.VID.</div>'; return; }
   S.agenti = a.data || []; S.video = v.data || []; S.lavori = l.data || [];
-  const tuo = S.video.filter((x) => ['approvazione_copione', 'approvazione_storyboard', 'approvazione_finale', 'errore'].includes(x.fase)).length;
+  const tuo = S.video.filter((x) => ['approvazione_progetto', 'approvazione_copione', 'approvazione_storyboard', 'approvazione_finale', 'errore'].includes(x.fase)).length;
   const c = $('#contaTuo'); if (c) { c.textContent = tuo; c.classList.toggle('nascosto', !tuo); }
   aggiornaTesta();
 }
@@ -423,7 +423,7 @@ function applicaStati(iniziale = false) {
   const attivi = righe.filter((r) => r.stato === 'al_lavoro');
   const att = attivi[0];
   if (!v) ufficio.pensiero('In ascolto', 'ascolto');
-  else if (['approvazione_copione', 'approvazione_storyboard', 'approvazione_finale'].includes(v.fase)) ufficio.pensiero('Aspetto la tua approvazione');
+  else if (['approvazione_progetto', 'approvazione_copione', 'approvazione_storyboard', 'approvazione_finale'].includes(v.fase)) ufficio.pensiero('Aspetto la tua approvazione');
   else if (v.fase === 'errore') ufficio.pensiero('Produzione ferma: serve il tuo intervento');
   else if (attivi.length > 1) ufficio.pensiero(`Coordino ${attivi.length} agenti in parallelo`);
   else if (att) ufficio.pensiero(`Coordino · ${agente(att.agente).nome} al lavoro`);
@@ -700,11 +700,12 @@ async function disegnaRedazione() {
   const { data: sp } = await sb.from('fv_spese').select('usd').gte('creato_il', inizio.toISOString());
   const spesa = (sp || []).reduce((a, x) => a + Number(x.usd), 0);
   const mag = S.video.filter((v) => v.automatico && !['pronto', 'pubblicato', 'scartato'].includes(v.fase)).length;
-  const lav = S.video.find((v) => v.automatico && !['pronto', 'pubblicato', 'scartato', 'approvazione_finale', 'errore'].includes(v.fase));
+  const lav = S.video.find((v) => v.automatico && !['pronto', 'pubblicato', 'scartato', 'approvazione_finale', 'approvazione_progetto', 'errore'].includes(v.fase));
+  const daApprovare = S.video.filter((v) => v.fase === 'approvazione_progetto').length;
   const pct = Math.min(100, (spesa / R.budget_mese_usd) * 100);
   const mese = new Date().toLocaleDateString('it-IT', { month: 'long' });
   box.innerHTML = `
-    <div class="rd-stato ${R.attiva ? 'on' : ''}"><i></i><div><b>Redazione automatica ${R.attiva ? 'attiva' : 'in pausa'}</b><span>${R.attiva ? (lav ? `Sta preparando “${esc(lav.titolo)}”` : mag >= R.magazzino ? 'Magazzino pieno: aspetta le tue scelte' : 'Cerca la prossima storia') : 'Riattivala dalle Impostazioni'}</span></div></div>
+    <div class="rd-stato ${R.attiva ? 'on' : ''}"><i></i><div><b>Redazione automatica ${R.attiva ? 'attiva' : 'in pausa'}</b><span>${R.attiva ? (lav ? `Sta preparando “${esc(lav.titolo)}”` : daApprovare ? `${daApprovare === 1 ? 'Un progetto aspetta' : daApprovare + ' progetti aspettano'} la tua approvazione prima di spendere crediti` : mag >= R.magazzino ? 'Magazzino pieno: aspetta le tue scelte' : 'Cerca la prossima storia') : 'Riattivala dalle Impostazioni'}</span></div></div>
     <div class="rd-dato"><b>${mag}/${R.magazzino}</b><span>video in magazzino</span></div>
     <div class="rd-sup ${minFa !== null && minFa > 90 ? 'fermo' : ''}"><i></i><span><b>Supervisore</b> · ${minFa === null ? 'in attesa del primo controllo' : `${esc(sup.valore.esito || 'tutto regolare')} · controllo ${minFa < 2 ? 'adesso' : minFa < 60 ? minFa + ' min fa' : 'alle ' + ctrl.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}`}</span></div>
     <div class="rd-dato"><b>${spesa.toFixed(2).replace('.', ',')} $</b><span>spesi a ${esc(mese)} su ${R.budget_mese_usd} $</span><div class="rd-barra"><i style="width:${pct}%"></i></div></div>`;
@@ -747,6 +748,24 @@ function nuovoVideo(prefill = {}) {
   });
 }
 
+// scheda del progetto: quello che Sule approva prima che si spendano crediti
+function schedaProgetto(p) {
+  if (!p) return '';
+  const lista = (a) => (a || []).map((x) => `<li>${esc(typeof x === 'string' ? x : `${x.atto}: ${x.contenuto}`)}</li>`).join('');
+  return `<div class="box progetto"><h4>Il progetto</h4>
+    ${p.in_breve ? `<p class="pr-breve">${esc(p.in_breve)}</p>` : ''}
+    ${p.gancio ? `<div class="pr-gancio">“${esc(p.gancio)}”</div>` : ''}
+    ${p.esempi?.length ? `<div class="sezione" style="margin-top:14px">Foto che esistono già (esempi)</div><div class="pr-foto">${p.esempi.map((e) => `<a href="${esc(e.pagina || e.url)}" target="_blank" rel="noopener"><img src="${esc(e.url)}" alt="" loading="lazy"></a>`).join('')}</div>` : ''}
+    <div class="pr-materiale ${p.materiale_ok === false ? 'scarso' : ''}">${esc(p.materiale || '')}</div>
+    ${p.struttura?.length ? `<div class="sezione" style="margin-top:14px">Struttura</div><ol class="pr-lista">${lista(p.struttura)}</ol>` : ''}
+    ${p.momenti_forti?.length ? `<div class="sezione" style="margin-top:14px">Momenti forti</div><ul class="pr-lista">${lista(p.momenti_forti)}</ul>` : ''}
+    ${p.persone?.length ? `<div class="sezione" style="margin-top:14px">Persone</div><ul class="pr-lista">${lista(p.persone)}</ul>` : ''}
+    ${p.immagini ? `<div class="sezione" style="margin-top:14px">Cosa si vedrà</div><p>${esc(p.immagini)}</p>` : ''}
+    ${p.short?.length ? `<div class="sezione" style="margin-top:14px">Short e Reel</div><ul class="pr-lista">${lista(p.short)}</ul>` : ''}
+    ${p.rischi ? `<div class="sezione" style="margin-top:14px">Rischi</div><p>${esc(p.rischi)}</p>` : ''}
+    ${p.costo_stimato ? `<div class="nota-costo" style="margin-top:12px">Costo se approvi: ${esc(p.costo_stimato)}</div>` : ''}
+  </div>`;
+}
 async function apriVideo(id) {
   const v = S.video.find((x) => x.id === id); if (!v) return $('.cassetto')?.remove();
   const ag = S.lavori.filter((l) => l.video_id === v.id).sort((a, b) => a.ordine - b.ordine);
@@ -759,7 +778,8 @@ async function apriVideo(id) {
   const segnate = (v.piano || []).filter((s) => s.rifare).length;
   const ripresa = v.metadati?.ripresa && v.metadati.ripresa !== 'ricerca' ? v.metadati.ripresa : null;
   const azioni = {
-    idea: '<button class="btn oro" data-fase="ricerca">Avvia produzione</button>',
+    idea: '<button class="btn oro" data-fase="progetto">Prepara il progetto</button><button class="btn" data-fase="ricerca">Produci subito</button>',
+    approvazione_progetto: '<button class="btn oro" data-fase="ricerca">Approva e produci</button><button class="btn" data-fase="progetto">Rifai il progetto</button><button class="btn ghost rosso" data-fase="scartato">Scarta</button>',
     approvazione_copione: '<button class="btn oro" data-fase="scene">Approva copione e continua</button><button class="btn" data-fase="copione">Rifai il copione</button>',
     approvazione_storyboard: `<button class="btn oro" data-fase="montaggio">Approva e monta</button><button class="btn" data-fase="correzione" ${segnate ? '' : 'disabled'}>${segnate === 1 ? 'Correggi la scena segnata' : segnate ? `Correggi ${segnate} scene segnate` : 'Correggi scene segnate'}</button>`,
     approvazione_finale: `<button class="btn oro" data-fase="pronto">Approva il video</button>${v.piano?.length ? '<button class="btn" data-fase="approvazione_storyboard">Correggi delle scene</button>' : '<button class="btn" data-fase="montaggio" data-costo="1">Rifai immagini e montaggio</button>'}<button class="btn ghost rosso" data-fase="scartato">Scarta</button>`,
@@ -770,6 +790,7 @@ async function apriVideo(id) {
       : `${ripresa ? `<button class="btn oro" data-fase="${ripresa}">Riprendi da dove si è fermato</button>` : ''}<button class="btn ${ripresa ? '' : 'oro'}" data-fase="ricerca">Ricomincia da capo</button>`,
   }[v.fase] || '';
   const costi = {
+    approvazione_progetto: 'Finora la scheda è costata pochi centesimi. Se approvi, gli agenti fanno tutto il resto da soli (ricerca, copione, voce, immagini, montaggio e Short): circa 4,5 $ di Claude più la voce ElevenLabs. Se scarti, non si spende altro.',
     approvazione_storyboard: segnate ? `Correggere ${segnate === 1 ? '1 scena' : segnate + ' scene'} costa circa ${(0.03 * segnate + 0.05).toFixed(2).replace('.', ',')} $ e qualche minuto. Il montaggio non costa nulla in API.` : 'Tocca una scena per segnarla da rifare o cambiarne i testi. Il montaggio non costa nulla in API.',
     approvazione_finale: (v.automatico ? 'Video preparato dalla redazione automatica. ' : '') + 'Approva per metterlo tra i pronti, oppure scartalo: in entrambi i casi gli agenti ne preparano un altro.' + (v.piano?.length ? ' Puoi anche correggere solo le scene che non ti piacciono.' : ''),
   }[v.fase] || '';
@@ -784,6 +805,7 @@ async function apriVideo(id) {
     ${v.errore ? `<div class="avviso" style="color:var(--err);border-color:var(--err);background:#2a1512;margin-bottom:14px">${esc(v.errore)}</div>` : ''}
     <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:18px">${azioni}<button class="btn" id="guarda">${I.ufficio} Apri nella Sala</button><button class="btn ghost rosso" id="elimina" style="margin-left:auto">Elimina</button></div>
     ${costi ? `<div class="nota-costo">${esc(costi)}</div>` : ''}
+    ${schedaProgetto(v.metadati?.progetto)}
     ${(() => { const o = conUrl(v.output) || {}; const mt = conUrl(ag.find((x) => x.agente === 'montatore')?.output) || {}; const src = o['Anteprima per telefono'] || mt.video; const hd = o['Video completo HD (per YouTube)'] || o['Video completo'] || mt.download;
       return src || hd ? `<div class="box video-top"><h4>Il video${mt.durata ? ` · ${esc(mt.durata)}` : ''}</h4>
         ${src ? `<video src="${esc(src)}" controls playsinline preload="metadata" ${mt.poster ? `poster="${esc(mt.poster)}"` : ''}></video>` : '<div class="nota-costo">L\'anteprima si sta caricando…</div>'}

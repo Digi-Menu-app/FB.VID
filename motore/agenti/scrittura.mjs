@@ -143,3 +143,27 @@ Rispondi SOLO con \`\`\`json [{"titolo": "titolo YouTube curioso ma vero, max 60
   const lista = estraiJSON(testo);
   return (Array.isArray(lista) ? lista : lista.idee || []).filter((x) => x?.titolo).slice(0, 8);
 }
+
+// ---------- AGENTE PROGETTO: la scheda del video da approvare prima di spendere crediti (costa pochi centesimi) ----------
+export async function agenteProgetto(h, v) {
+  const testo = await chiedi({
+    model: MODELLI.lavora,
+    max_tokens: 4000,
+    system: base(h),
+    content: `Sei il produttore esecutivo. Prima di spendere il budget su questo documentario prepari una scheda di progetto breve e concreta, da far approvare a Sule.
+Titolo: ${v.titolo}
+Idea: ${v.argomento || ''}
+Durata prevista: 12-14 minuti. Usa solo fatti che conosci con certezza; se qualcosa va verificato dal ricercatore, dillo.
+Rispondi SOLO con \`\`\`json {
+ "in_breve": "di cosa parla e perché lo guarderanno, 2-3 frasi",
+ "gancio": "la frase dei primi 10 secondi",
+ "struttura": [{"atto": "titolo dell'atto", "contenuto": "cosa si racconta, 1-2 frasi"}],
+ "momenti_forti": ["3-5 colpi di scena o rivelazioni"],
+ "persone": ["nome e ruolo delle persone principali"],
+ "immagini": "cosa vedrà lo spettatore: prodotti, pubblicità, luoghi, eventi, documenti (1-2 frasi)",
+ "short": ["3 idee di Short/Reel di 40-50 secondi"],
+ "rischi": "cosa potrebbe venire debole (fonti scarse, poche foto di un periodo...), 1 frase",
+ "cerca": ["6 termini precisi per Wikimedia Commons: marchio, fondatore, prodotto, sede, pubblicità, evento"]
+}` });
+  return estraiJSON(testo);
+}
