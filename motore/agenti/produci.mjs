@@ -647,21 +647,46 @@ async function consegna(v, finale, secondi, fotogrammi, crediti) {
   }).eq('id', VID);
 }
 
+// ---------- CATENA CONTINUA: ogni giro fa partire il successivo (i giri programmati di GitHub non sono affidabili) ----------
+async function avvia(flusso, inputs = {}) {
+  const repo = process.env.GITHUB_REPOSITORY, token = process.env.GH_TOKEN;
+  if (!repo || !token) return false;
+  const r = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/${flusso}/dispatches`, {
+    method: 'POST', headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'content-type': 'application/json' },
+    body: JSON.stringify({ ref: 'main', inputs }),
+  });
+  if (!r.ok) console.log(`Avvio ${flusso} non riuscito: ${r.status} ${(await r.text()).slice(0, 200)}`);
+  return r.ok;
+}
+
 // ---------- MONTAGGIO IN PARALLELO: il video si divide in pezzi montati insieme su più server, poi si unisce ----------
 const PROGETTO = path.join(OUT, 'progetto');
 const framesTotali = (scene, fps = 30) => scene.reduce((a, s) => a + Math.round(s.durata * fps), 0) - 12 * (scene.length - 1);
 
+// dentro la linea di produzione: si consegna il video alla linea di montaggio e si passa subito al prossimo
 async function preparaPezzi(v, scene, quanti) {
   await inizia('montatore');
+  await fase('in_montaggio');
+  const ok = await avvia('montaggio.yml', { video: VID });
+  if (!ok) { await fase('montaggio'); throw new Error('Non riesco ad avviare la linea di montaggio'); }
+  await log('montatore', `Passo il video alla linea di montaggio (${quanti} server in parallelo): intanto gli agenti lavorano al prossimo`);
+  await agente('montatore', { progresso: 3, output: { tipo: 'montaggio', live: true, progresso: 3, fase: 'in coda per il montaggio' } });
+}
+
+// nella linea di montaggio: si prepara il progetto per i server
+async function preparaProgetto(id) {
+  VID = id;
+  const { data: v } = await sb.from('fv_video').select('*').eq('id', VID).single();
+  if (!v?.piano?.length) throw new Error('Manca lo storyboard da montare');
+  const scene = structuredClone(v.piano);
   sfondiContesto(scene);
   const video = { titolo: v.titolo, scene, musiche: scegliMusiche(scene, 30) };
   mkdirSync(PROGETTO, { recursive: true });
   writeFileSync(path.join(PROGETTO, 'video.json'), JSON.stringify(video));
   writeFileSync(path.join(PROGETTO, 'video-id.txt'), VID);
-  const N = framesTotali(scene);
-  await log('montatore', `Montaggio in parallelo su ${quanti} server: ${minuti(N / 30)} di video`);
-  await agente('montatore', { progresso: 5, output: { tipo: 'montaggio', live: true, progresso: 5, fase: `montaggio su ${quanti} server in parallelo` } });
-  if (process.env.GITHUB_OUTPUT) writeFileSync(process.env.GITHUB_OUTPUT, `pezzi=${quanti}\n`, { flag: 'a' });
+  await inizia('montatore');
+  await log('montatore', `Montaggio in parallelo su 4 server: ${minuti(framesTotali(scene) / 30)} di video`);
+  await agente('montatore', { progresso: 5, output: { tipo: 'montaggio', live: true, progresso: 5, fase: 'montaggio su 4 server in parallelo' } });
 }
 
 async function montaPezzo(k, quanti) {
@@ -749,6 +774,11 @@ async function pianifica() {
   const R = { attiva: true, magazzino: 3, budget_mese_usd: 20, idee_minime: 5, ...(red?.valore || {}) };
   if (!R.attiva) { console.log('Redazione automatica in pausa.'); return; }
   const { data: canali } = await sb.from('fv_canali').select('*').eq('stato', 'attivo').order('ordine');
+  // montaggi rimasti appesi da più di 3 ore (linea di montaggio mai partita o interrotta): si rimettono in coda
+  const { data: appesi } = await sb.from('fv_video').select('id').eq('fase', 'in_montaggio').lt('aggiornato_il', new Date(Date.now() - 3 * 3600 * 1000).toISOString());
+  for (const a of appesi || []) await sb.from('fv_video').update({ fase: 'montaggio' }).eq('id', a.id);
+  if (appesi?.length) return true;
+
   // video fermi per i crediti ElevenLabs: se i crediti sono tornati, ripartono da soli dalla voce
   const { data: fermi } = await sb.from('fv_video').select('id, titolo, metadati').eq('fase', 'errore').eq('automatico', true);
   const perCrediti = (fermi || []).filter((x) => x.metadati?.crediti);
@@ -787,7 +817,7 @@ async function pianifica() {
       if (!ultimo?.[0] || new Date(ultimo[0].creato_il).getTime() < ieri) {
         if (spesa + 0.5 > R.budget_mese_usd) { console.log('Budget del mese finito: niente scout'); continue; }
         await scout(c);
-        return; // un lavoro per giro
+        return 'scout'; // un lavoro per giro, poi si riparte subito
       }
     }
     // nuova produzione: prima le idee che Sule ha messo in priorità, poi quelle col punteggio più alto
@@ -843,12 +873,15 @@ async function immagini(v, scene) {
   return crediti;
 }
 
+let ancora = false; // c'è altro da fare dopo questo giro?
 async function main() {
   await chiaviNotifiche().catch(() => {});
   let { data: lista } = await sb.from('fv_video').select('*').in('fase', FASI_LAVORO).order('aggiornato_il').limit(1);
   if (!lista?.[0]) {
     const parti = await pianifica();
     if (!parti) return;
+    ancora = true;
+    if (parti === 'scout') return;
     ({ data: lista } = await sb.from('fv_video').select('*').in('fase', FASI_LAVORO).order('aggiornato_il').limit(1));
   }
   let v = lista?.[0];
@@ -861,6 +894,7 @@ async function main() {
   const h = { log, agente, inizia, finisci, canale: CANALE, manuale: [...(man?.valore?.regole || []), ...(CANALE?.manuale || [])], salvaVideo: (campi) => sb.from('fv_video').update(campi).eq('id', VID) };
   console.log(`Produzione: ${v.titolo} (${VID}), fase ${v.fase}, budget ${limite.usd} $`);
   let ripresa = v.fase;
+  ancora = true;
   try {
     // 1) ricerca e copione → si ferma per l'approvazione di Sule
     if (v.fase === 'ricerca' || v.fase === 'copione') {
@@ -963,6 +997,8 @@ async function main() {
     await fase('errore', { errore: `${chi}: ${String(e.message || e).slice(0, 300)}`, metadati: { ...(cur?.metadati || {}), ripresa: e.crediti ? 'voce' : ripresa, budget: !!e.budget, crediti: !!e.crediti } });
     await notifica(e.crediti ? 'Crediti ElevenLabs finiti' : e.budget ? 'Budget del video superato' : 'Un agente si è fermato', `“${v.titolo}”: ${String(e.message || e).slice(0, 120)}`);
     process.exitCode = 1;
+    // fermo per crediti o budget del singolo video: si passa alla storia dopo; errore vero: ci si ferma (niente spese a vuoto)
+    ancora = !!(e.crediti || e.budget);
   } finally {
     await registraSpesa(`Giro ${ripresa}`).catch(() => {});
   }
@@ -983,4 +1019,14 @@ async function lavoroPezzi() {
     process.exitCode = 1;
   }
 }
-if (MODO === 'pezzo' || MODO === 'unisci') lavoroPezzi(); else main();
+async function lineaMontaggio() {
+  try { await preparaProgetto(ARG1); }
+  catch (e) {
+    await log('montatore', `Errore: ${String(e.message || e).slice(0, 300)}`, 'errore');
+    await fase('errore', { errore: `montatore: ${String(e.message || e).slice(0, 300)}` });
+    process.exitCode = 1;
+  }
+}
+if (MODO === 'pezzo' || MODO === 'unisci') lavoroPezzi().then(() => MODO === 'unisci' && avvia('produzione.yml'));
+else if (MODO === 'prepara') lineaMontaggio();
+else main().then(async () => { if (ancora) { const ok = await avvia('produzione.yml'); console.log(ok ? 'Prossimo giro avviato' : 'Prossimo giro: aspetto il giro programmato'); } });

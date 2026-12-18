@@ -1,5 +1,5 @@
-import { Sala } from './sala.js?v=15';
-import { vistaOutput, DEMO } from './banco.js?v=15';
+import { Sala } from './sala.js?v=16';
+import { vistaOutput, DEMO } from './banco.js?v=16';
 
 // Chiave pubblicabile: fatta per stare nel browser. I dati sono protetti dalle regole RLS del database.
 const URL_SB = 'https://pwtevmagvvasteqtdpce.supabase.co';
@@ -66,12 +66,12 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 const FASI = {
   idea: 'Idea', ricerca: 'Ricerca', copione: 'Copione', approvazione_copione: 'Copione da approvare', scene: 'Scene', voce: 'Voce',
   immagini: 'Immagini', montaggio: 'Montaggio', controllo: 'Controllo', approvazione_finale: 'Video da approvare',
-  approvazione_storyboard: 'Storyboard da approvare', correzione: 'Correzione scene', immagini_da_capo: 'Immagini da capo',
+  approvazione_storyboard: 'Storyboard da approvare', correzione: 'Correzione scene', immagini_da_capo: 'Immagini da capo', in_montaggio: 'In montaggio',
   pronto: 'Pronto', pubblicato: 'Pubblicato', errore: 'Errore', scartato: 'Scartato',
 };
 const COLONNE = [
   { nome: 'Idee', fasi: ['idea'] },
-  { nome: 'In lavorazione', fasi: ['ricerca', 'copione', 'scene', 'voce', 'immagini', 'immagini_da_capo', 'correzione', 'montaggio', 'controllo'] },
+  { nome: 'In lavorazione', fasi: ['ricerca', 'copione', 'scene', 'voce', 'immagini', 'immagini_da_capo', 'correzione', 'montaggio', 'in_montaggio', 'controllo'] },
   { nome: 'Tocca a te', fasi: ['approvazione_copione', 'approvazione_storyboard', 'approvazione_finale', 'errore'] },
   { nome: 'Pronti', fasi: ['pronto'] },
   { nome: 'Pubblicati', fasi: ['pubblicato'] },

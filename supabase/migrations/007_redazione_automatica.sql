@@ -51,3 +51,7 @@ create table if not exists public.fv_segreti (
 );
 alter table public.fv_segreti enable row level security;
 revoke all on public.fv_segreti from anon, authenticated;
+
+-- montaggio su una linea separata: il video resta "in_montaggio" mentre i server lo montano, intanto gli agenti lavorano al successivo
+alter table public.fv_video drop constraint if exists fv_video_fase_check;
+alter table public.fv_video add constraint fv_video_fase_check check (fase = any (array['idea','ricerca','copione','approvazione_copione','scene','voce','immagini','immagini_da_capo','approvazione_storyboard','correzione','montaggio','in_montaggio','controllo','approvazione_finale','pronto','pubblicato','scartato','errore']));

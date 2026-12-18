@@ -1,0 +1,116 @@
+name: Linea di montaggio FB.VID (4 server in parallelo)
+
+on:
+  workflow_dispatch:
+    inputs:
+      video:
+        description: 'ID del video da montare'
+        required: true
+
+concurrency:
+  group: montaggio
+  cancel-in-progress: false
+
+permissions:
+  contents: write   # release con il video HD e i materiali
+  actions: write    # avvisa la linea di produzione quando ha finito
+
+jobs:
+  prepara:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: motore/package-lock.json
+      - name: Installa il motore
+        working-directory: motore
+        run: npm ci
+      - name: Prepara il progetto
+        working-directory: motore
+        env:
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: node agenti/produci.mjs prepara ${{ inputs.video }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: progetto
+          path: motore/out/progetto
+          retention-days: 2
+
+  pezzi:
+    needs: prepara
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: true
+      matrix:
+        k: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: motore/package-lock.json
+      - name: Strumenti video
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-noto-color-emoji > /dev/null
+      - name: Installa il motore
+        working-directory: motore
+        run: npm ci && npx remotion browser ensure
+      - uses: actions/download-artifact@v4
+        with:
+          name: progetto
+          path: motore/out/progetto
+      - name: Monta il pezzo ${{ matrix.k }}
+        working-directory: motore
+        env:
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: node agenti/produci.mjs pezzo ${{ matrix.k }} 4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pezzo-${{ matrix.k }}
+          path: motore/out/pezzo-${{ matrix.k }}.mp4
+          retention-days: 1
+          compression-level: 0
+
+  unisci:
+    needs: pezzi
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: motore/package-lock.json
+      - name: Strumenti video
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-noto-color-emoji > /dev/null
+      - name: Installa il motore
+        working-directory: motore
+        run: npm ci && npx remotion browser ensure
+      - uses: actions/download-artifact@v4
+        with:
+          name: progetto
+          path: motore/out/progetto
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: pezzo-*
+          path: motore/out/pezzi
+      - name: Unisci e consegna
+        working-directory: motore
+        env:
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: node agenti/produci.mjs unisci 4

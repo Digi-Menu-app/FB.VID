@@ -11,13 +11,12 @@ concurrency:
 
 permissions:
   contents: write   # per pubblicare i video finiti come release
+  actions: write    # per far partire il giro successivo e la linea di montaggio
 
 jobs:
   produci:
     runs-on: ubuntu-latest
     timeout-minutes: 150
-    outputs:
-      pezzi: ${{ steps.produci.outputs.pezzi }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -74,86 +73,3 @@ jobs:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           GH_TOKEN: ${{ github.token }}
         run: node agenti/produci.mjs
-
-      - name: Progetto per il montaggio in parallelo
-        if: steps.produci.outputs.pezzi != ''
-        uses: actions/upload-artifact@v4
-        with:
-          name: progetto
-          path: motore/out/progetto
-          retention-days: 2
-
-  # il video lungo si divide in 4 pezzi montati insieme su 4 server
-  pezzi:
-    needs: produci
-    if: needs.produci.outputs.pezzi != ''
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    strategy:
-      fail-fast: true
-      matrix:
-        k: [0, 1, 2, 3]
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: main
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: motore/package-lock.json
-      - name: Strumenti video
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-noto-color-emoji > /dev/null
-      - name: Installa il motore
-        working-directory: motore
-        run: npm ci && npx remotion browser ensure
-      - uses: actions/download-artifact@v4
-        with:
-          name: progetto
-          path: motore/out/progetto
-      - name: Monta il pezzo ${{ matrix.k }}
-        working-directory: motore
-        env:
-          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
-          GH_TOKEN: ${{ github.token }}
-        run: node agenti/produci.mjs pezzo ${{ matrix.k }} ${{ needs.produci.outputs.pezzi }}
-      - uses: actions/upload-artifact@v4
-        with:
-          name: pezzo-${{ matrix.k }}
-          path: motore/out/pezzo-${{ matrix.k }}.mp4
-          retention-days: 1
-          compression-level: 0
-
-  # unisce i pezzi, mixa voce e musica, prepara anteprima e video HD
-  unisci:
-    needs: [produci, pezzi]
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: main
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: motore/package-lock.json
-      - name: Strumenti video
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-noto-color-emoji > /dev/null
-      - name: Installa il motore
-        working-directory: motore
-        run: npm ci && npx remotion browser ensure
-      - uses: actions/download-artifact@v4
-        with:
-          name: progetto
-          path: motore/out/progetto
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: pezzo-*
-          path: motore/out/pezzi
-      - name: Unisci e consegna
-        working-directory: motore
-        env:
-          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
-          GH_TOKEN: ${{ github.token }}
-        run: node agenti/produci.mjs unisci ${{ needs.produci.outputs.pezzi }}
