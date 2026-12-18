@@ -908,7 +908,7 @@ async function pianifica() {
     for (const x of (idee || []).sort((a, b) => (b.stato === 'approvata') - (a.stato === 'approvata') || (b.punteggio || 0) - (a.punteggio || 0))) {
       if (/Materiale verificato/.test(x.motivo || '') || x.origine === 'sule') { scelta = x; break; }
       const m = await misuraMateriale(x);
-      if (m.ok) { await sb.from('fv_idee').update({ motivo: `${x.motivo || ''} · ${m.nota}`.replace(/^ · /, '') }).eq('id', x.id); scelta = x; break; }
+      if (m.ok) { if (!m.incerto) await sb.from('fv_idee').update({ motivo: `${x.motivo || ''} · ${m.nota}`.replace(/^ · /, '') }).eq('id', x.id); scelta = x; break; }
       await sb.from('fv_idee').update({ stato: 'scartata', motivo: `${x.motivo || ''} · Scartata: poco materiale visivo (${m.nota})`.replace(/^ · /, '') }).eq('id', x.id);
       await sb.from('fv_registro').insert({ agente: 'cervello', livello: 'avviso', messaggio: `“${x.titolo}” scartata prima di iniziare: poco materiale visivo (~${m.foto} foto, ${m.video} filmati)` });
     }
@@ -928,13 +928,19 @@ async function misuraMateriale(idea) {
   const termini = [...new Set([...(Array.isArray(idea.cerca) ? idea.cerca : []), base].map((x) => String(x || '').trim()).filter(Boolean))].slice(0, 6);
   const perTermine = [];
   for (const q of termini) {
-    let n = 0;
-    try {
-      const r = await apiCommons({ action: 'query', list: 'search', srsearch: q, srnamespace: '6', srlimit: '1', srinfo: 'totalhits' });
-      if (r.ok) n = (await r.json()).query?.searchinfo?.totalhits || 0;
-    } catch { /* si conta zero */ }
-    perTermine.push({ q, n });
+    let n = null; // null = Commons non ha risposto: non vuol dire zero foto
+    for (let t = 0; t < 4 && n === null; t++) {
+      try {
+        const r = await apiCommons({ action: 'query', list: 'search', srsearch: q, srnamespace: '6', srlimit: '1', srinfo: 'totalhits' });
+        const j = r.ok ? await r.json() : null;
+        if (j?.query?.searchinfo) n = j.query.searchinfo.totalhits || 0;
+      } catch { /* si riprova */ }
+      if (n === null) await new Promise((ok) => setTimeout(ok, 2500 * (t + 1)));
+    }
+    if (n !== null) perTermine.push({ q, n });
+    await new Promise((ok) => setTimeout(ok, 400)); // gentili con Commons
   }
+  if (!perTermine.length) return { ok: true, incerto: true, foto: 0, video: 0, coperti: 0, nota: 'Materiale non verificabile ora (Commons non risponde)', debole: [] };
   let video = 0;
   if (process.env.PIXABAY_API_KEY) {
     for (const q of (Array.isArray(idea.cerca_video) ? idea.cerca_video : [base]).slice(0, 2)) {
@@ -949,7 +955,7 @@ async function misuraMateriale(idea) {
   const foto = perTermine.reduce((a, x) => a + Math.min(x.n, 200), 0);
   const coperti = perTermine.filter((x) => x.n >= 15).length;
   const ok = foto >= 150 && coperti >= Math.min(3, perTermine.length);
-  const nota = `Materiale verificato: ~${foto} foto su Commons (${coperti}/${perTermine.length} argomenti ben coperti), ${video} filmati Pixabay`;
+  const nota = `${ok ? 'Materiale verificato' : 'Materiale scarso'}: ~${foto} foto su Commons (${coperti}/${perTermine.length} argomenti ben coperti), ${video} filmati Pixabay`;
   return { ok, foto, video, coperti, nota, debole: perTermine.filter((x) => x.n < 15).map((x) => x.q) };
 }
 
@@ -1207,7 +1213,7 @@ async function verificaIdee() {
     if (/Materiale verificato/.test(x.motivo || '') || x.origine === 'sule') continue;
     const m = await misuraMateriale(x);
     console.log(`${m.ok ? 'OK ' : 'NO '} ${x.titolo} → ${m.nota}${m.debole.length ? ' · deboli: ' + m.debole.join(', ') : ''}`);
-    if (m.ok) await sb.from('fv_idee').update({ motivo: `${x.motivo || ''} · ${m.nota}`.replace(/^ · /, '') }).eq('id', x.id);
+    if (m.ok) { if (!m.incerto) await sb.from('fv_idee').update({ motivo: `${x.motivo || ''} · ${m.nota}`.replace(/^ · /, '') }).eq('id', x.id); }
     else {
       await sb.from('fv_idee').update({ stato: 'scartata', motivo: `${x.motivo || ''} · Scartata: poco materiale visivo (${m.nota})`.replace(/^ · /, '') }).eq('id', x.id);
       await sb.from('fv_registro').insert({ agente: 'cervello', livello: 'avviso', messaggio: `“${x.titolo}” scartata: poco materiale visivo (~${m.foto} foto, ${m.video} filmati)` });
