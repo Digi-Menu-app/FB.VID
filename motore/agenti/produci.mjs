@@ -933,7 +933,8 @@ async function misuraMateriale(idea) {
       try {
         const r = await apiCommons({ action: 'query', list: 'search', srsearch: q, srnamespace: '6', srlimit: '1', srinfo: 'totalhits' });
         const j = r.ok ? await r.json() : null;
-        if (j?.query?.searchinfo) n = j.query.searchinfo.totalhits || 0;
+        if (j?.query) n = j.query.searchinfo?.totalhits ?? (j.query.search || []).length;
+        else console.log(`  Commons “${q}”: ${r.status} ${JSON.stringify(j?.error || {}).slice(0, 160)}`);
       } catch { /* si riprova */ }
       if (n === null) await new Promise((ok) => setTimeout(ok, 2500 * (t + 1)));
     }
