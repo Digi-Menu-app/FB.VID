@@ -444,6 +444,21 @@ function applicaStati(iniziale = false) {
 // ---------- anteprime private: sb://anteprime/... diventa un link firmato valido un'ora ----------
 const urlFirmati = new Map(), urlInArrivo = new Set();
 const DURATA_LINK = 6 * 3600; // i link firmati valgono 6 ore e si rinnovano prima di scadere
+// titolo, descrizione e tag pronti da copiare su YouTube (prima si vedeva il codice grezzo)
+function schedaYoutube(v) {
+  let yt = v.metadati?.youtube; if (typeof yt === 'string') { try { yt = JSON.parse(yt); } catch { yt = null; } }
+  if (!yt?.titolo && !yt?.descrizione) return '';
+  const tag = (yt.tag || []).join(', ');
+  const riga = (nome, testo, k) => testo ? `<div style="margin-top:12px"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b style="font-size:13px;color:var(--mute);text-transform:uppercase;letter-spacing:2px">${nome}</b><button class="btn ghost" style="padding:6px 12px;font-size:13px" data-copia="${k}">Copia</button></div><div style="white-space:pre-wrap;margin-top:6px;line-height:1.5">${esc(testo)}</div></div>` : '';
+  const altri = (v.metadati?.titoli_proposti || []).length ? `<div style="margin-top:12px;color:var(--mute);font-size:14px">Altri titoli: ${v.metadati.titoli_proposti.map(esc).join(' · ')}</div>` : '';
+  window.__copia = { t: yt.titolo || '', d: yt.descrizione || '', g: tag };
+  return `<div class="box" style="margin-top:16px"><h4>Titolo, descrizione e tag per YouTube</h4>${riga('Titolo', yt.titolo, 't')}${altri}${riga('Descrizione', yt.descrizione, 'd')}${riga('Tag', tag, 'g')}</div>`;
+}
+document.addEventListener('click', async (e) => {
+  const b = e.target.closest?.('[data-copia]'); if (!b) return;
+  try { await navigator.clipboard.writeText(window.__copia?.[b.dataset.copia] || ''); toast('Copiato'); } catch { toast('Non riesco a copiare: tieni premuto sul testo'); }
+});
+
 function conUrl(o) {
   if (!o) return o;
   const json = JSON.stringify(o), RE = /sb:\/\/anteprime\/([^"\\]+)/g;
@@ -845,7 +860,7 @@ async function apriVideo(id) {
         <div class="corpo">${vistaOutput(conUrl(r.output))}</div>
       </details>`; }).join('')}</div>
     ${file ? `<div class="box" style="margin-top:16px"><h4>File pronti</h4>${file}</div>` : ''}
-    ${v.metadati ? `<div class="box" style="margin-top:16px"><h4>Titolo, descrizione e tag</h4><pre style="white-space:pre-wrap;margin:0">${esc(JSON.stringify(v.metadati, null, 2))}</pre></div>` : ''}`;
+    ${schedaYoutube(v)}`;
   // si ridisegna solo se qualcosa è cambiato, e mai mentre guardi il video
   if (c._html === html) return;
   if (c._html && mediaInUso(c)) return quandoLibero(c, () => apriVideo(id));
