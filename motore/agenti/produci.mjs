@@ -1045,12 +1045,14 @@ async function misuraMateriale(idea) {
   }
   // regola severa (lezione di Adidas: 14 foto buone su 88 scene): ogni argomento chiave (marchio, fondatore, prodotto, sede, evento)
   // deve avere foto vere; al massimo uno può essere scarso, nessuno quasi vuoto
+  // tarata su due video veri: Ford (venuto bene: Enzo Ferrari 1407 foto, ogni argomento oltre 130) e Adidas (debole: Adi Dassler 23, Samba 14).
+  // Regola: il protagonista (2° termine) deve avere almeno 50 foto, e al massimo un argomento può stare sotto 50
   const foto = perTermine.reduce((a, x) => a + Math.min(x.n, 200), 0);
-  const coperti = perTermine.filter((x) => x.n >= 25).length;
-  const vuoti = perTermine.filter((x) => x.n < 5).length;
-  const ok = foto >= 300 && coperti >= perTermine.length - 1 && vuoti === 0;
+  const coperti = perTermine.filter((x) => x.n >= 50).length;
+  const protagonista = termini[1] ? perTermine.find((x) => x.q === termini[1]) : null;
+  const ok = foto >= 300 && coperti >= perTermine.length - 1 && (!protagonista || protagonista.n >= 50);
   const nota = `${ok ? 'Materiale verificato' : 'Materiale scarso'}: ~${foto} foto su Commons (${coperti}/${perTermine.length} argomenti ben coperti), ${video} filmati Pixabay`;
-  return { ok, foto, video, coperti, nota, debole: perTermine.filter((x) => x.n < 25).map((x) => x.q), dettaglio: perTermine };
+  return { ok, foto, video, coperti, nota, debole: perTermine.filter((x) => x.n < 50).map((x) => `${x.q} (${x.n})`), dettaglio: perTermine };
 }
 
 async function scout(c) {
