@@ -1285,6 +1285,17 @@ async function creaShort(id) {
       Object.assign(x, { tipo: 'foto', ...Object.fromEntries(['src', 'video', 'primoPiano', 'piano', 'fuoco', 'fonteUrl'].filter((c) => f.x[c]).map((c) => [c, f.x[c]])), layout: 'pieno', movimento: k % 2 ? 'pan-dx' : 'zoom-in' });
       usate.add(f.x.fonteUrl || f.x.src);
     });
+    // apertura: la prima immagine è quella che c'entra di più col gancio (chi scorre decide nel primo secondo)
+    {
+      const g = parole(`${sh.gancio} ${scene[0]?.voce || ''}`);
+      const quanto = (x) => { const d = parole(`${x.persona || ''} ${x.soggetto || ''} ${x.didascalia || ''} ${x.nome || ''} ${(x.cerca || []).join(' ')}`); let n = 0; g.forEach((w) => d.has(w) && n++); return n; };
+      const migliore = foto.map((f) => ({ f, n: quanto(f.x) })).sort((a, b) => b.n - a.n)[0];
+      if (migliore && scene[0]?.tipo === 'foto' && migliore.n > quanto(scene[0]) && (migliore.f.x.fonteUrl || migliore.f.x.src) !== (scene[0].fonteUrl || scene[0].src)) {
+        const vecchia = scene[0].fonteUrl || scene[0].src;
+        Object.assign(scene[0], Object.fromEntries(['src', 'video', 'primoPiano', 'piano', 'fuoco', 'fonteUrl', 'persona', 'soggetto'].map((c) => [c, migliore.f.x[c]])), { layout: 'pieno', movimento: 'zoom-in' });
+        usate.delete(vecchia); usate.add(migliore.f.x.fonteUrl || migliore.f.x.src);
+      }
+    }
     // la stessa immagine due volte nello stesso Short: la seconda diventa un'altra foto del video
     const viste = new Set();
     scene.forEach((x, k) => {
