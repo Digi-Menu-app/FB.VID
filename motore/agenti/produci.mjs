@@ -759,6 +759,8 @@ async function unisciPezzi(v, quanti) {
   await fase('approvazione_finale');
   await log('montatore', 'Video pronto: tocca a te guardarlo e approvarlo', 'avviso');
   await notifica('Nuovo video pronto 🎬', `“${v.titolo}” è montato: guardalo, approvalo o scartalo`);
+  // subito dopo, in automatico, gli Short e Reel verticali (nessun costo API)
+  if (v.short?.length && await avvia('short.yml', { video: VID })) await log('montatore', 'Avviati gli Short e Reel verticali');
 }
 
 // ---------- NOTIFICHE SUL TELEFONO (web push). Le chiavi le genera il server la prima volta: la privata non esce mai ----------
