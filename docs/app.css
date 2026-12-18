@@ -514,3 +514,7 @@ ol.manuale{margin:0;padding-left:20px;color:#ddd6c9;line-height:1.6;font-size:14
 .arch-player{width:100%;border-radius:12px;background:#000;aspect-ratio:16/9}
 .arch-titoli{margin:0;padding-left:18px;line-height:1.6;color:#ddd6c9;font-size:14px}
 .mapp .arch-griglia{grid-template-columns:1fr}
+.rd-sup{grid-column:1/-1;display:flex;align-items:center;gap:10px;padding:10px 16px!important;font-size:13px;color:var(--mute)}
+.rd-sup i{width:8px;height:8px;border-radius:50%;background:var(--ok);flex:none}
+.rd-sup.fermo i{background:var(--err)}
+.rd-sup b{color:var(--txt)}

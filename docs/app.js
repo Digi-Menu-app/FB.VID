@@ -1,5 +1,5 @@
-import { Sala } from './sala.js?v=16';
-import { vistaOutput, DEMO } from './banco.js?v=16';
+import { Sala } from './sala.js?v=17';
+import { vistaOutput, DEMO } from './banco.js?v=17';
 
 // Chiave pubblicabile: fatta per stare nel browser. I dati sono protetti dalle regole RLS del database.
 const URL_SB = 'https://pwtevmagvvasteqtdpce.supabase.co';
@@ -692,7 +692,10 @@ function fermaDemo() {
 async function disegnaRedazione() {
   const box = $('#redazione'); if (!box) return;
   const { data: imp } = await sb.from('fv_impostazioni').select('valore').eq('chiave', 'redazione').maybeSingle();
+  const { data: sup } = await sb.from('fv_impostazioni').select('valore').eq('chiave', 'supervisore').maybeSingle();
   const R = { attiva: true, magazzino: 3, budget_mese_usd: 20, ...(imp?.valore || {}) };
+  const ctrl = sup?.valore?.ultimo_controllo ? new Date(sup.valore.ultimo_controllo) : null;
+  const minFa = ctrl ? Math.round((Date.now() - ctrl) / 60000) : null;
   const inizio = new Date(); inizio.setUTCDate(1); inizio.setUTCHours(0, 0, 0, 0);
   const { data: sp } = await sb.from('fv_spese').select('usd').gte('creato_il', inizio.toISOString());
   const spesa = (sp || []).reduce((a, x) => a + Number(x.usd), 0);
@@ -703,6 +706,7 @@ async function disegnaRedazione() {
   box.innerHTML = `
     <div class="rd-stato ${R.attiva ? 'on' : ''}"><i></i><div><b>Redazione automatica ${R.attiva ? 'attiva' : 'in pausa'}</b><span>${R.attiva ? (lav ? `Sta preparando “${esc(lav.titolo)}”` : mag >= R.magazzino ? 'Magazzino pieno: aspetta le tue scelte' : 'Cerca la prossima storia') : 'Riattivala dalle Impostazioni'}</span></div></div>
     <div class="rd-dato"><b>${mag}/${R.magazzino}</b><span>video in magazzino</span></div>
+    <div class="rd-sup ${minFa !== null && minFa > 90 ? 'fermo' : ''}"><i></i><span><b>Supervisore</b> · ${minFa === null ? 'in attesa del primo controllo' : `${esc(sup.valore.esito || 'tutto regolare')} · controllo ${minFa < 2 ? 'adesso' : minFa < 60 ? minFa + ' min fa' : 'alle ' + ctrl.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}`}</span></div>
     <div class="rd-dato"><b>${spesa.toFixed(2).replace('.', ',')} $</b><span>spesi a ${esc(mese)} su ${R.budget_mese_usd} $</span><div class="rd-barra"><i style="width:${pct}%"></i></div></div>`;
 }
 
@@ -1035,7 +1039,7 @@ async function paginaImpostazioni() {
   const notifiche = 'Notification' in window && 'serviceWorker' in navigator && 'PushManager' in window;
   $('#imp').innerHTML = `<div class="box" style="margin-bottom:14px"><h4>Notifiche sul telefono</h4>
       <p style="color:var(--mute);font-size:14px;margin:0 0 12px">${notifiche ? 'Ricevi un avviso quando un video è pronto, quando gli agenti si fermano o finisce il budget.' : 'Su iPhone le notifiche funzionano solo con l\'app installata sulla schermata Home (Condividi → Aggiungi alla schermata Home), poi aprila da lì.'}</p>
-      ${notifiche ? `<button class="btn oro sm" id="attivaNot">${Notification.permission === 'granted' ? 'Notifiche attive su questo dispositivo · riattiva' : 'Attiva le notifiche su questo dispositivo'}</button>` : ''}</div>` + (data || []).filter((s) => s.chiave !== 'notifiche').map((s) => `
+      ${notifiche ? `<button class="btn oro sm" id="attivaNot">${Notification.permission === 'granted' ? 'Notifiche attive su questo dispositivo · riattiva' : 'Attiva le notifiche su questo dispositivo'}</button>` : ''}</div>` + (data || []).filter((s) => !['notifiche', 'supervisore'].includes(s.chiave)).map((s) => `
     <div class="box" style="margin-bottom:14px" data-k="${esc(s.chiave)}"><h4>${esc(ETICHETTE[s.chiave] || s.chiave)}</h4>
       ${s.chiave === 'manuale' ? `<ol class="manuale">${(s.valore?.regole || []).map((r) => `<li>${esc(r)}</li>`).join('')}</ol>` : `<div class="campi">${Object.entries(s.valore || {}).filter(([, v]) => v === null || typeof v !== 'object').map(([k, v]) => (typeof v === 'boolean' ? `<div><label>${esc((ETICHETTE[k] || k).replace(' (true / false)', ''))}</label><select data-campo="${esc(k)}" data-tipo="boolean"><option value="true" ${v ? 'selected' : ''}>Sì</option><option value="false" ${v ? '' : 'selected'}>No</option></select></div>` : `<div><label>${esc(ETICHETTE[k] || k)}</label><input data-campo="${esc(k)}" data-tipo="${typeof v}" value="${esc(v ?? '')}"></div>`)).join('')}</div>
       <div style="margin-top:12px"><button class="btn sm" data-salva>Salva</button></div>`}</div>`).join('');

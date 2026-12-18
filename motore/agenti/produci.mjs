@@ -767,6 +767,51 @@ async function spesaDelMese() {
   return (data || []).reduce((a, x) => a + Number(x.usd), 0);
 }
 
+// ---------- SUPERVISORE: a ogni giro controlla che la catena sia sana (niente video bloccati, limiti rispettati) ----------
+async function supervisore() {
+  const ora = Date.now(), note = [];
+  const ultimoSegno = async (id) => {
+    const { data } = await sb.from('fv_registro').select('creato_il').eq('video_id', id).order('creato_il', { ascending: false }).limit(1);
+    return data?.[0] ? new Date(data[0].creato_il).getTime() : 0;
+  };
+  // 1) video fermi a metà (giro interrotto): nessun segno di vita da 45 minuti → si riprende dal punto giusto
+  const riprendi = { immagini: 'immagini_da_capo', controllo: 'immagini_da_capo' };
+  const { data: inCorso } = await sb.from('fv_video').select('id, titolo, fase, metadati').in('fase', Object.keys(riprendi));
+  for (const x of inCorso || []) {
+    if (ora - (await ultimoSegno(x.id)) < 45 * 60 * 1000) continue;
+    const tent = Number(x.metadati?.riprese_supervisore || 0);
+    if (tent >= 2) {
+      await sb.from('fv_video').update({ fase: 'errore', errore: `Supervisore: bloccato in “${x.fase}” anche dopo 2 riprese`, metadati: { ...(x.metadati || {}), ripresa: riprendi[x.fase] } }).eq('id', x.id);
+      await notifica('Produzione bloccata', `“${x.titolo}” non riesce a proseguire: guarda l'errore nell'app`);
+      note.push(`“${x.titolo}” bloccato: fermato`);
+    } else {
+      await sb.from('fv_video').update({ fase: riprendi[x.fase], metadati: { ...(x.metadati || {}), riprese_supervisore: tent + 1 } }).eq('id', x.id);
+      await sb.from('fv_registro').insert({ video_id: x.id, agente: 'cervello', livello: 'avviso', messaggio: `Supervisore: giro interrotto in “${x.fase}”, riprendo da “${riprendi[x.fase]}” (tentativo ${tent + 1})` });
+      note.push(`“${x.titolo}” ripreso`);
+    }
+  }
+  // 2) montaggi appesi da più di 90 minuti → di nuovo in coda
+  const { data: appesi } = await sb.from('fv_video').select('id, titolo').eq('fase', 'in_montaggio');
+  for (const a of appesi || []) {
+    if (ora - (await ultimoSegno(a.id)) < 90 * 60 * 1000) continue;
+    await sb.from('fv_video').update({ fase: 'montaggio' }).eq('id', a.id);
+    await sb.from('fv_registro').insert({ video_id: a.id, agente: 'cervello', livello: 'avviso', messaggio: 'Supervisore: montaggio fermo, lo rimetto in coda' });
+    note.push(`montaggio di “${a.titolo}” rimesso in coda`);
+  }
+  // 3) errori casuali delle produzioni automatiche: un solo nuovo tentativo (mai per crediti o budget)
+  const { data: errori } = await sb.from('fv_video').select('id, titolo, metadati, errore').eq('fase', 'errore').eq('automatico', true);
+  for (const x of errori || []) {
+    const m = x.metadati || {};
+    if (m.crediti || m.budget || m.ritentato || !m.ripresa || /Supervisore/.test(x.errore || '')) continue;
+    await sb.from('fv_video').update({ fase: m.ripresa, errore: null, metadati: { ...m, ritentato: true } }).eq('id', x.id);
+    await sb.from('fv_registro').insert({ video_id: x.id, agente: 'cervello', livello: 'avviso', messaggio: `Supervisore: errore “${String(x.errore || '').slice(0, 80)}”, riprovo una volta da “${m.ripresa}”` });
+    note.push(`“${x.titolo}” riprovato dopo un errore`);
+  }
+  // 4) battito: l'app mostra quando ha controllato l'ultima volta e com'è andata
+  await sb.from('fv_impostazioni').upsert({ chiave: 'supervisore', valore: { ultimo_controllo: new Date().toISOString(), esito: note.length ? note.join(' · ') : 'tutto regolare' } });
+  return note.length > 0;
+}
+
 // ---------- CERVELLO: quando non c'è lavoro in corso decide cosa fare (scout, nuova produzione, oppure niente) ----------
 const COSTO_VIDEO = 3.5; // stima prudente di un video completo
 async function pianifica() {
@@ -876,6 +921,7 @@ async function immagini(v, scene) {
 let ancora = false; // c'è altro da fare dopo questo giro?
 async function main() {
   await chiaviNotifiche().catch(() => {});
+  await supervisore().catch((e) => console.log('Supervisore:', e.message));
   let { data: lista } = await sb.from('fv_video').select('*').in('fase', FASI_LAVORO).order('aggiornato_il').limit(1);
   if (!lista?.[0]) {
     const parti = await pianifica();
@@ -893,6 +939,16 @@ async function main() {
   if (v.canale_id) CANALE = (await sb.from('fv_canali').select('*').eq('id', v.canale_id).maybeSingle()).data;
   const h = { log, agente, inizia, finisci, canale: CANALE, manuale: [...(man?.valore?.regole || []), ...(CANALE?.manuale || [])], salvaVideo: (campi) => sb.from('fv_video').update(campi).eq('id', VID) };
   console.log(`Produzione: ${v.titolo} (${VID}), fase ${v.fase}, budget ${limite.usd} $`);
+  const giri = { ...(v.metadati?.giri || {}) };
+  const contata = ['ricerca', 'copione', 'scene', 'voce', 'immagini_da_capo'].includes(v.fase); // le fasi che chiedi tu (correzioni, rimontaggi) non si contano
+  if (contata) giri[v.fase] = (giri[v.fase] || 0) + 1;
+  if (contata && giri[v.fase] > 3) {
+    await fase('errore', { errore: `Supervisore: la fase “${v.fase}” non riesce a concludersi dopo 3 tentativi`, metadati: { ...(v.metadati || {}), ripresa: v.fase, giri: {} } });
+    await notifica('Produzione bloccata', `“${v.titolo}”: la fase ${v.fase} non si conclude, serve un controllo`);
+    ancora = true; return;
+  }
+  await sb.from('fv_video').update({ metadati: { ...(v.metadati || {}), giri } }).eq('id', VID);
+  v.metadati = { ...(v.metadati || {}), giri };
   let ripresa = v.fase;
   ancora = true;
   try {
