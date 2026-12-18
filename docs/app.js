@@ -1,5 +1,5 @@
-import { Sala } from './sala.js?v=12';
-import { vistaOutput, DEMO } from './banco.js?v=12';
+import { Sala } from './sala.js?v=13';
+import { vistaOutput, DEMO } from './banco.js?v=13';
 
 // Chiave pubblicabile: fatta per stare nel browser. I dati sono protetti dalle regole RLS del database.
 const URL_SB = 'https://pwtevmagvvasteqtdpce.supabase.co';
@@ -16,6 +16,7 @@ const slug = (t) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,
 const toast = (t) => { const n = document.createElement('div'); n.className = 'toast'; n.textContent = t; document.body.appendChild(n); setTimeout(() => n.remove(), 2400); };
 
 const I = {
+  archivio: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 9h18M8 4v5M16 4v5"/><path d="M10.5 12.5v4.5l3.8-2.25z"/></svg>',
   ufficio: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="12" width="18" height="8" rx="1.5"/><path d="M8 12V9a4 4 0 0 1 8 0v3"/><circle cx="12" cy="5" r="2"/></svg>',
   produzioni: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="10" rx="1.5"/><rect x="17" y="4" width="4" height="13" rx="1.5"/></svg>',
   idee: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg>',
@@ -34,7 +35,7 @@ const I = {
 // ---------- telefono e app installabile ----------
 const MOB = matchMedia('(max-width: 760px)');
 const vibra = (ms = 8) => { try { navigator.vibrate?.(ms); } catch {} };
-const ORDINE_TAB = ['ufficio', 'produzioni', 'idee', 'agenti'];
+const ORDINE_TAB = ['ufficio', 'produzioni', 'archivio', 'idee'];
 let promptInstalla = null;
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); promptInstalla = e; $$('.installa').forEach((b) => b.classList.remove('nascosto')); });
 window.addEventListener('appinstalled', () => { promptInstalla = null; $$('.installa').forEach((b) => b.classList.add('nascosto')); toast('FB.VID installata'); });
@@ -108,7 +109,7 @@ function schermataLogin() {
 function guscio() {
   document.body.classList.toggle('mobile', MOB.matches);
   if (MOB.matches) return guscioMobile();
-  const voci = [['ufficio', 'Sala di controllo'], ['produzioni', 'Produzioni'], ['idee', 'Idee'], ['agenti', 'Agenti'], ['canali', 'Canali'], ['impostazioni', 'Impostazioni']];
+  const voci = [['ufficio', 'Sala di controllo'], ['produzioni', 'Produzioni'], ['archivio', 'Archivio video'], ['idee', 'Idee'], ['agenti', 'Agenti'], ['canali', 'Canali'], ['impostazioni', 'Impostazioni']];
   $('#radice').innerHTML = `
     <div class="app">
       <aside>
@@ -135,7 +136,7 @@ async function esci() { await sb.auth.signOut(); location.hash = ''; location.re
 
 // ---------- guscio per telefono ----------
 function guscioMobile() {
-  const tab = [['ufficio', 'Sala'], ['produzioni', 'Produzioni'], ['idee', 'Idee'], ['agenti', 'Agenti'], ['altro', 'Altro']];
+  const tab = [['ufficio', 'Sala'], ['produzioni', 'Produzioni'], ['archivio', 'Archivio'], ['idee', 'Idee'], ['altro', 'Altro']];
   $('#radice').innerHTML = `
     <div class="mapp">
       <header class="mtesta">
@@ -172,6 +173,7 @@ function foglioCanali() {
 function foglioAltro() {
   modale(`<div class="mprofilo"><div class="av">${esc(S.utente.email[0].toUpperCase())}</div><div><b>${esc(S.utente.email)}</b><span>Amministratore</span></div></div>
     <div class="mlista">
+      <button data-v="agenti">${I.agenti}<div><b>Agenti</b><span>La squadra e il lavoro di ognuno</span></div></button>
       <button data-v="canali">${I.canali}<div><b>Canali</b><span>I tuoi canali YouTube e le loro regole</span></div></button>
       <button data-v="impostazioni">${I.impostazioni}<div><b>Impostazioni</b><span>Voce, formato, manuale degli agenti</span></div></button>
       ${installata() ? '' : `<button id="mInst">${I.installa}<div><b>Installa l'app</b><span>Sulla schermata Home, a schermo intero</span></div></button>`}
@@ -847,6 +849,57 @@ function schedaScena(v, i) {
 }
 
 // =====================================================================
+// ARCHIVIO: tutti i video finiti, da guardare subito
+// =====================================================================
+const FILTRI_ARCH = [['guardare', 'Da guardare', ['approvazione_finale']], ['pronti', 'Pronti', ['pronto']], ['pubblicati', 'Pubblicati', ['pubblicato']], ['scartati', 'Scartati', ['scartato']], ['tutti', 'Tutti', null]];
+function videoDi(v) {
+  const o = conUrl(v.output) || {}; const mt = conUrl(S.lavori.find((x) => x.video_id === v.id && x.agente === 'montatore')?.output) || {};
+  return { src: o['Anteprima per telefono'] || mt.video, hd: o['Video completo HD (per YouTube)'] || o['Video completo'] || mt.download, poster: mt.fotogrammi?.[Math.min(2, (mt.fotogrammi?.length || 1) - 1)] || mt.poster, durata: mt.durata };
+}
+function paginaArchivio() {
+  S.filtroArch = S.filtroArch || 'guardare';
+  const finiti = S.video.filter((v) => ['approvazione_finale', 'pronto', 'pubblicato', 'scartato'].includes(v.fase) && (v.output && Object.keys(v.output).length));
+  const conta = (f) => finiti.filter((v) => !f || f.includes(v.fase)).length;
+  const filtro = FILTRI_ARCH.find((x) => x[0] === S.filtroArch);
+  const lista = finiti.filter((v) => !filtro[2] || filtro[2].includes(v.fase));
+  $('#pagina').innerHTML = `
+    <div class="testa-pag"><div><h1 class="serif">Archivio</h1><p>Tutti i video montati. Tocca per guardarlo e decidere.</p></div></div>
+    <div class="arch-filtri">${FILTRI_ARCH.map(([k, n, f]) => `<button data-f="${k}" class="${k === S.filtroArch ? 'on' : ''}">${n}<b>${conta(f)}</b></button>`).join('')}</div>
+    <div class="arch-griglia">${lista.map((v) => { const x = videoDi(v); return `
+      <button class="arch-video" data-v="${v.id}">
+        <div class="arch-cop">${x.poster ? `<img src="${esc(x.poster)}" alt="" loading="lazy">` : '<div class="b-ph"></div>'}<i>${I.archivio}</i>${x.durata ? `<em>${esc(x.durata)}</em>` : ''}</div>
+        <b>${esc(v.titolo)}</b><div class="arch-sotto">${chipFase(v.fase)}${v.automatico ? '<span class="arch-auto">redazione</span>' : ''}</div>
+      </button>`; }).join('') || `<div class="vuoto">${S.filtroArch === 'guardare' ? 'Nessun video da guardare: quando gli agenti ne finiscono uno arriva qui.' : 'Nessun video in questa sezione.'}</div>`}</div>`;
+  $$('[data-f]').forEach((b) => (b.onclick = () => { vibra(); S.filtroArch = b.dataset.f; paginaArchivio(); }));
+  $$('[data-v]', $('#pagina')).forEach((b) => (b.onclick = () => guardaVideo(b.dataset.v)));
+}
+function guardaVideo(id) {
+  const v = S.video.find((x) => x.id === id); if (!v) return;
+  const x = videoDi(v);
+  const az = {
+    approvazione_finale: `<button class="btn oro" data-a="pronto">Approva</button>${v.piano?.length ? '<button class="btn" data-a="correggi">Correggi scene</button>' : ''}<button class="btn ghost rosso" data-a="scartato">Scarta</button>`,
+    pronto: '<button class="btn oro" data-a="pubblicato">Segna come pubblicato</button><button class="btn" data-a="approvazione_finale">Rimetti da guardare</button>',
+    pubblicato: '<button class="btn" data-a="pronto">Non ancora pubblicato</button>',
+    scartato: '<button class="btn" data-a="approvazione_finale">Recupera</button>',
+  }[v.fase] || '';
+  modale(`<div class="sezione">${esc(FASI[v.fase])}${x.durata ? ' · ' + esc(x.durata) : ''}</div>
+    <h2 class="serif" style="margin-bottom:12px">${esc(v.titolo)}</h2>
+    ${x.src ? `<video class="arch-player" src="${esc(x.src)}" ${x.poster ? `poster="${esc(x.poster)}"` : ''} controls playsinline autoplay></video>` : '<div class="nota-costo">Anteprima non disponibile</div>'}
+    ${x.hd ? `<a class="btn sm" href="${esc(x.hd)}" target="_blank" rel="noopener" style="margin-top:10px">${I.installa} Scarica HD per YouTube</a>` : ''}
+    ${v.metadati?.titoli_proposti?.length ? `<div class="sezione" style="margin-top:16px">Titoli proposti</div><ul class="arch-titoli">${v.metadati.titoli_proposti.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
+    <div class="azioni">${az}<button class="btn ghost" data-a="scheda">Scheda completa</button></div>`,
+  (m, chiudi) => $$('[data-a]', m).forEach((b) => (b.onclick = async () => {
+    const a = b.dataset.a;
+    if (a === 'scheda') { chiudi(); return apriVideo(v.id); }
+    if (a === 'correggi') { await sb.from('fv_video').update({ fase: 'approvazione_storyboard' }).eq('id', v.id); chiudi(); await caricaTutto(); return apriVideo(v.id); }
+    if (a === 'scartato' && !confirm('Scartare questo video? Gli agenti ne prepareranno un altro al suo posto.')) return;
+    await sb.from('fv_video').update({ fase: a, errore: null }).eq('id', v.id);
+    vibra(); chiudi(); toast({ pronto: 'Approvato: è tra i pronti', pubblicato: 'Segnato come pubblicato', scartato: 'Scartato', approvazione_finale: 'Rimesso da guardare' }[a] || 'Fatto');
+    await caricaTutto(); if (S.pagina === 'archivio') paginaArchivio();
+  })));
+}
+
+// =====================================================================
 // IDEE
 // =====================================================================
 async function paginaIdee() {
@@ -1022,5 +1075,5 @@ function schedaCanale(c = null) {
   }));
 }
 
-const PAGINE = { ufficio: paginaUfficio, produzioni: paginaProduzioni, idee: paginaIdee, agenti: paginaAgenti, canali: paginaCanali, impostazioni: paginaImpostazioni };
+const PAGINE = { ufficio: paginaUfficio, produzioni: paginaProduzioni, archivio: paginaArchivio, idee: paginaIdee, agenti: paginaAgenti, canali: paginaCanali, impostazioni: paginaImpostazioni };
 avvio();
