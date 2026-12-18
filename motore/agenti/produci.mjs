@@ -903,7 +903,15 @@ async function pianifica() {
       }
       continue;
     }
-    const scelta = (idee || []).sort((a, b) => (b.stato === 'approvata') - (a.stato === 'approvata') || (b.punteggio || 0) - (a.punteggio || 0))[0];
+    // prima di spendere crediti: l'idea scelta deve avere abbastanza foto e filmati (le idee già verificate non si ricontrollano)
+    let scelta = null;
+    for (const x of (idee || []).sort((a, b) => (b.stato === 'approvata') - (a.stato === 'approvata') || (b.punteggio || 0) - (a.punteggio || 0))) {
+      if (/Materiale verificato/.test(x.motivo || '') || x.origine === 'sule') { scelta = x; break; }
+      const m = await misuraMateriale(x);
+      if (m.ok) { await sb.from('fv_idee').update({ motivo: `${x.motivo || ''} · ${m.nota}`.replace(/^ · /, '') }).eq('id', x.id); scelta = x; break; }
+      await sb.from('fv_idee').update({ stato: 'scartata', motivo: `${x.motivo || ''} · Scartata: poco materiale visivo (${m.nota})`.replace(/^ · /, '') }).eq('id', x.id);
+      await sb.from('fv_registro').insert({ agente: 'cervello', livello: 'avviso', messaggio: `“${x.titolo}” scartata prima di iniziare: poco materiale visivo (~${m.foto} foto, ${m.video} filmati)` });
+    }
     if (!scelta) continue;
     const { data: nuovo, error } = await sb.from('fv_video').insert({ titolo: scelta.titolo, argomento: scelta.descrizione, canale_id: c.id, automatico: true, fase: 'ricerca' }).select().single();
     if (error) { console.log('Nuova produzione non creata:', error.message); return; }
@@ -911,6 +919,38 @@ async function pianifica() {
     await sb.from('fv_registro').insert({ video_id: nuovo.id, agente: 'cervello', livello: 'info', messaggio: `Nuova produzione automatica: “${scelta.titolo}” (punteggio ${scelta.punteggio || '—'})` });
     return true; // si parte subito in questo stesso giro
   }
+}
+
+// ---------- VERIFICA DEL MATERIALE: prima di proporre o produrre una storia si controlla che esistano abbastanza foto e filmati ----------
+// Nessun costo API Claude: solo ricerche su Wikimedia Commons e Pixabay.
+async function misuraMateriale(idea) {
+  const base = String(idea.titolo || '').split(/[:—–-]/)[0].trim();
+  const termini = [...new Set([...(Array.isArray(idea.cerca) ? idea.cerca : []), base].map((x) => String(x || '').trim()).filter(Boolean))].slice(0, 6);
+  const perTermine = [];
+  for (const q of termini) {
+    let n = 0;
+    try {
+      const r = await apiCommons({ action: 'query', list: 'search', srsearch: q, srnamespace: '6', srlimit: '1', srinfo: 'totalhits' });
+      if (r.ok) n = (await r.json()).query?.searchinfo?.totalhits || 0;
+    } catch { /* si conta zero */ }
+    perTermine.push({ q, n });
+  }
+  let video = 0;
+  if (process.env.PIXABAY_API_KEY) {
+    for (const q of (Array.isArray(idea.cerca_video) ? idea.cerca_video : [base]).slice(0, 2)) {
+      try {
+        const u = new URL('https://pixabay.com/api/videos/');
+        Object.entries({ key: process.env.PIXABAY_API_KEY, q: String(q).slice(0, 99), per_page: '3', safesearch: 'true' }).forEach(([k, v]) => u.searchParams.set(k, v));
+        const r = await pixabay(u);
+        if (r.ok) video += Math.min(200, (await r.json()).totalHits || 0);
+      } catch { /* si conta zero */ }
+    }
+  }
+  const foto = perTermine.reduce((a, x) => a + Math.min(x.n, 200), 0);
+  const coperti = perTermine.filter((x) => x.n >= 15).length;
+  const ok = foto >= 150 && coperti >= Math.min(3, perTermine.length);
+  const nota = `Materiale verificato: ~${foto} foto su Commons (${coperti}/${perTermine.length} argomenti ben coperti), ${video} filmati Pixabay`;
+  return { ok, foto, video, coperti, nota, debole: perTermine.filter((x) => x.n < 15).map((x) => x.q) };
 }
 
 async function scout(c) {
@@ -921,9 +961,16 @@ async function scout(c) {
   const gia = [...(v || []), ...(i || [])].map((x) => x.titolo);
   await sb.from('fv_registro').insert({ agente: 'cervello', livello: 'info', messaggio: `Scout: cerco storie nuove per ${c.nome}` });
   try {
-    const nuove = await agenteScout(h, gia);
+    const proposte = await agenteScout(h, gia);
+    // ogni storia passa dal controllo del materiale: se le foto e i filmati sono pochi non entra nemmeno in lista
+    const nuove = [], scartate = [];
+    for (const x of proposte) {
+      const m = await misuraMateriale(x);
+      if (m.ok) nuove.push({ ...x, motivo: `${x.motivo || ''} · ${m.nota}`.replace(/^ · /, ''), punteggio: Math.round((Number(x.punteggio) || 50) * 0.8 + Math.min(20, m.foto / 50 + m.video / 40)) });
+      else scartate.push(`${x.titolo} (~${m.foto} foto)`);
+    }
     if (nuove.length) await sb.from('fv_idee').insert(nuove.map((x) => ({ titolo: String(x.titolo).slice(0, 120), descrizione: x.descrizione, punteggio: Math.max(1, Math.min(100, Math.round(Number(x.punteggio) || 50))), motivo: x.motivo, stato: 'proposta', origine: 'scout', canale_id: c.id })));
-    await sb.from('fv_registro').insert({ agente: 'cervello', livello: 'ok', messaggio: `Scout: ${nuove.length} storie nuove in Idee (la migliore: “${nuove.sort((a, b) => b.punteggio - a.punteggio)[0]?.titolo || '—'}”)` });
+    await sb.from('fv_registro').insert({ agente: 'cervello', livello: 'ok', messaggio: `Scout: ${nuove.length} storie nuove in Idee con materiale verificato (la migliore: “${nuove.sort((a, b) => b.punteggio - a.punteggio)[0]?.titolo || '—'}”)${scartate.length ? `; scartate per poco materiale visivo: ${scartate.join(', ')}` : ''}` });
   } finally { await registraSpesa('Scout storie'); }
 }
 
@@ -1153,6 +1200,21 @@ async function lavoroShort() {
   }
 }
 
+// controllo del materiale su tutte le idee in lista (nessun costo API Claude)
+async function verificaIdee() {
+  const { data: idee } = await sb.from('fv_idee').select('*').in('stato', ['proposta', 'approvata']);
+  for (const x of idee || []) {
+    if (/Materiale verificato/.test(x.motivo || '') || x.origine === 'sule') continue;
+    const m = await misuraMateriale(x);
+    console.log(`${m.ok ? 'OK ' : 'NO '} ${x.titolo} → ${m.nota}${m.debole.length ? ' · deboli: ' + m.debole.join(', ') : ''}`);
+    if (m.ok) await sb.from('fv_idee').update({ motivo: `${x.motivo || ''} · ${m.nota}`.replace(/^ · /, '') }).eq('id', x.id);
+    else {
+      await sb.from('fv_idee').update({ stato: 'scartata', motivo: `${x.motivo || ''} · Scartata: poco materiale visivo (${m.nota})`.replace(/^ · /, '') }).eq('id', x.id);
+      await sb.from('fv_registro').insert({ agente: 'cervello', livello: 'avviso', messaggio: `“${x.titolo}” scartata: poco materiale visivo (~${m.foto} foto, ${m.video} filmati)` });
+    }
+  }
+}
+
 const [, , MODO, ARG1, ARG2] = process.argv;
 async function lavoroPezzi() {
   VID = readFileSync(path.join(PROGETTO, 'video-id.txt'), 'utf8').trim();
@@ -1179,4 +1241,5 @@ async function lineaMontaggio() {
 if (MODO === 'pezzo' || MODO === 'unisci') lavoroPezzi().then(() => MODO === 'unisci' && avvia('produzione.yml'));
 else if (MODO === 'prepara') lineaMontaggio();
 else if (MODO === 'short') lavoroShort();
+else if (MODO === 'verifica-idee') verificaIdee().catch((e) => { console.error(e); process.exitCode = 1; });
 else main().then(async () => { if (ancora) { const ok = await avvia('produzione.yml'); console.log(ok ? 'Prossimo giro avviato' : 'Prossimo giro: aspetto il giro programmato'); } });

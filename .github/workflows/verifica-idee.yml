@@ -1,0 +1,27 @@
+name: Verifica materiale delle idee FB.VID
+
+on:
+  workflow_dispatch:
+
+jobs:
+  verifica:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: motore/package-lock.json
+      - name: Installa il motore
+        working-directory: motore
+        run: npm ci
+      - name: Controlla foto e filmati disponibili per ogni idea
+        working-directory: motore
+        env:
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+        run: node agenti/produci.mjs verifica-idee

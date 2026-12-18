@@ -127,18 +127,18 @@ Rispondi SOLO con \`\`\`json: {"scene": [...], "short": [{"da_scena": 3, "a_scen
 export async function agenteScout(h, giaFatte) {
   const testo = await chiedi({
     model: MODELLI.lavora,
-    max_tokens: 6000,
+    max_tokens: 8000,
     tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: 6 }],
     system: base(h),
     content: `Sei lo scout editoriale del canale. Proponi 8 storie NUOVE per documentari da 10-14 minuti nella nicchia del canale.
 Criteri, in ordine di importanza:
 1. Potenziale di visualizzazioni in Italia: marchi e imprenditori che il pubblico conosce, con un colpo di scena, un mistero o una svolta forte.
-2. MATERIALE VISIVO: preferisci aziende con prodotti, confezioni, pubblicità, negozi e fabbriche molto riconoscibili (lo stile del canale mostra prodotti e marchi veri). Evita storie che si potrebbero raccontare solo con foto di persone private.
+2. MATERIALE VISIVO (obbligatorio, non un di più): un video da 12 minuti ha bisogno di 60-80 immagini diverse. Proponi SOLO storie di cui esistono tante foto e filmati utilizzabili (Wikimedia Commons, archivi pubblici, foto di prodotti, pubblicità, negozi, fabbriche, eventi pubblici). Evita storie raccontabili solo con foto di persone private o con 2-3 foto famose. Ogni idea verrà controllata in automatico cercando i tuoi termini su Wikimedia Commons e Pixabay: se il materiale è poco, viene scartata.
 3. Storie che non invecchiano (non legate a una notizia di questa settimana), ma puoi sfruttare un anniversario vicino.
 4. Varietà: settori e Paesi diversi tra loro.
 Puoi fare qualche ricerca per verificare che la storia sia solida e documentata.
 NON proporre queste storie già fatte o già scartate: ${giaFatte.slice(0, 80).join(' · ') || 'nessuna'}.
-Rispondi SOLO con \`\`\`json [{"titolo": "titolo YouTube curioso ma vero, max 60 caratteri", "descrizione": "l'angolo del racconto e il colpo di scena, 2 frasi", "punteggio": 1-100, "motivo": "perché può andare bene e che immagini esistono, 1 frase"}]`,
+Rispondi SOLO con \`\`\`json [{"titolo": "titolo YouTube curioso ma vero, max 60 caratteri", "descrizione": "l'angolo del racconto e il colpo di scena, 2 frasi", "punteggio": 1-100, "motivo": "perché può andare bene e che immagini esistono, 1 frase", "cerca": ["5 termini precisi come li scriveresti su Wikimedia Commons: marchio, fondatore, prodotto, sede/fabbrica, evento"], "cerca_video": ["2 termini generici in inglese per filmati di atmosfera, es. chocolate factory"]}]`,
   });
   const lista = estraiJSON(testo);
   return (Array.isArray(lista) ? lista : lista.idee || []).filter((x) => x?.titolo).slice(0, 8);
