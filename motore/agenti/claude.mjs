@@ -95,12 +95,17 @@ export async function chiedi({ model = MODELLI.lavora, system, content, tools, m
   throw new Error('Claude non ha concluso la risposta');
 }
 
-// Estrae il JSON dalla risposta (blocco ```json o primo oggetto/array)
+// Estrae il JSON dalla risposta. Le risposte lunghe arrivano in più pezzi (continuazioni dopo max_tokens) e un pezzo
+// può chiudere o riaprire il blocco ```json a metà: prima si prova il blocco classico, poi si tolgono tutte le recinzioni.
 export function estraiJSON(testo) {
+  const taglia = (s) => {
+    const a = Math.min(...['{', '['].map((c) => (s.indexOf(c) < 0 ? Infinity : s.indexOf(c))));
+    return s.slice(a, Math.max(s.lastIndexOf('}'), s.lastIndexOf(']')) + 1);
+  };
   const m = testo.match(/```json\s*([\s\S]*?)```/);
-  let s = m ? m[1] : testo;
-  if (!m) { const a = Math.min(...['{', '['].map((c) => (s.indexOf(c) < 0 ? Infinity : s.indexOf(c)))); s = s.slice(a, Math.max(s.lastIndexOf('}'), s.lastIndexOf(']')) + 1); }
-  return JSON.parse(s);
+  if (m) { try { return JSON.parse(m[1]); } catch { /* blocco spezzato da una continuazione: si riprova sotto */ } }
+  const s = taglia(testo.replace(/```(?:json)?/g, ''));
+  try { return JSON.parse(s); } catch (e) { throw new Error(`JSON non leggibile (${testo.length} caratteri): ${e.message}`); }
 }
 
 export const costoStimato = () => +(spesa.input / 1e6 * 3 + spesa.output / 1e6 * 15 + spesa.ricerche * 0.01).toFixed(2); // stima prudente in $

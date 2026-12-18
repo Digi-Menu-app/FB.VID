@@ -997,6 +997,7 @@ async function main() {
       // produzione automatica: si prosegue senza fermarsi
       await log('cervello', 'Produzione automatica: copione pronto, passo alla regia');
       await fase('scene');
+      ripresa = 'scene'; // se il regista sbaglia si riparte da qui, senza riscrivere (e ripagare) il copione
       v = (await sb.from('fv_video').select('*').eq('id', VID).single()).data;
     }
 
