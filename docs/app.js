@@ -16,6 +16,7 @@ const slug = (t) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,
 const toast = (t) => { const n = document.createElement('div'); n.className = 'toast'; n.textContent = t; document.body.appendChild(n); setTimeout(() => n.remove(), 2400); };
 
 const I = {
+  oggi: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/><path d="m9 15 2 2 4-4"/></svg>',
   archivio: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 9h18M8 4v5M16 4v5"/><path d="M10.5 12.5v4.5l3.8-2.25z"/></svg>',
   ufficio: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="12" width="18" height="8" rx="1.5"/><path d="M8 12V9a4 4 0 0 1 8 0v3"/><circle cx="12" cy="5" r="2"/></svg>',
   produzioni: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="10" rx="1.5"/><rect x="17" y="4" width="4" height="13" rx="1.5"/></svg>',
@@ -35,7 +36,7 @@ const I = {
 // ---------- telefono e app installabile ----------
 const MOB = matchMedia('(max-width: 760px)');
 const vibra = (ms = 8) => { try { navigator.vibrate?.(ms); } catch {} };
-const ORDINE_TAB = ['ufficio', 'produzioni', 'archivio', 'idee'];
+const ORDINE_TAB = ['oggi', 'produzioni', 'archivio', 'idee'];
 let promptInstalla = null;
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); promptInstalla = e; $$('.installa').forEach((b) => b.classList.remove('nascosto')); });
 window.addEventListener('appinstalled', () => { promptInstalla = null; $$('.installa').forEach((b) => b.classList.add('nascosto')); toast('FB.VID installata'); });
@@ -95,7 +96,7 @@ async function avvio() {
   guscio();
   await caricaTutto();
   ascolta();
-  vai(location.hash.slice(1) || 'ufficio');
+  vai(location.hash.slice(1) || 'oggi');
 }
 
 function schermataLogin() {
@@ -121,7 +122,7 @@ function schermataLogin() {
 function guscio() {
   document.body.classList.toggle('mobile', MOB.matches);
   if (MOB.matches) return guscioMobile();
-  const voci = [['ufficio', 'Sala di controllo'], ['produzioni', 'Produzioni'], ['archivio', 'Archivio video'], ['idee', 'Idee'], ['agenti', 'Agenti'], ['canali', 'Canali'], ['impostazioni', 'Impostazioni']];
+  const voci = [['oggi', 'Oggi'], ['ufficio', 'Sala di controllo'], ['produzioni', 'Produzioni'], ['archivio', 'Archivio video'], ['idee', 'Idee'], ['agenti', 'Agenti'], ['canali', 'Canali'], ['impostazioni', 'Impostazioni']];
   $('#radice').innerHTML = `
     <div class="app">
       <aside>
@@ -148,7 +149,7 @@ async function esci() { await sb.auth.signOut(); location.hash = ''; location.re
 
 // ---------- guscio per telefono ----------
 function guscioMobile() {
-  const tab = [['ufficio', 'Sala'], ['produzioni', 'Produzioni'], ['archivio', 'Archivio'], ['idee', 'Idee'], ['altro', 'Altro']];
+  const tab = [['oggi', 'Oggi'], ['produzioni', 'Produzioni'], ['archivio', 'Archivio'], ['idee', 'Idee'], ['altro', 'Altro']];
   $('#radice').innerHTML = `
     <div class="mapp">
       <header class="mtesta">
@@ -185,6 +186,7 @@ function foglioCanali() {
 function foglioAltro() {
   modale(`<div class="mprofilo"><div class="av">${esc(S.utente.email[0].toUpperCase())}</div><div><b>${esc(S.utente.email)}</b><span>Amministratore</span></div></div>
     <div class="mlista">
+      <button data-v="ufficio">${I.ufficio}<div><b>Sala di controllo</b><span>Gli agenti al lavoro, dal vivo</span></div></button>
       <button data-v="agenti">${I.agenti}<div><b>Agenti</b><span>La squadra e il lavoro di ognuno</span></div></button>
       <button data-v="canali">${I.canali}<div><b>Canali</b><span>I tuoi canali YouTube e le loro regole</span></div></button>
       <button data-v="impostazioni">${I.impostazioni}<div><b>Impostazioni</b><span>Voce, formato, manuale degli agenti</span></div></button>
@@ -267,7 +269,7 @@ function gestiMobile() {
 }
 
 function vai(p, ridisegna = false) {
-  if (!PAGINE[p]) p = 'ufficio';
+  if (!PAGINE[p]) p = 'oggi';
   const prima = S.pagina;
   if (prima === 'ufficio' && p !== 'ufficio') fermaDemo();
   const fai = () => {
@@ -343,6 +345,7 @@ function ascolta() {
 function aggiorna() {
   if (S.pagina === 'ufficio') applicaStati();
   if (S.pagina === 'produzioni') PAGINE.produzioni();
+  if (S.pagina === 'oggi' && !$('.velo') && !$('.cassetto')) { const y = window.scrollY; paginaOggi(); window.scrollTo(0, y); }
   if ($('.cassetto')) apriVideo($('.cassetto').dataset.id);
 }
 
@@ -1042,6 +1045,58 @@ function apriPacchetto(id) {
 }
 
 // =====================================================================
+// OGGI: la prima pagina. Solo tre cose: cosa aspetta te, cosa fanno gli agenti, quanto hai speso
+// =====================================================================
+const MINUTI_FASE = { progetto: 3, ricerca: 8, copione: 10, scene: 8, voce: 6, immagini: 15, immagini_da_capo: 15, correzione: 12, controllo: 5, montaggio: 35, in_montaggio: 30 };
+function paginaOggi() {
+  const vs = S.video.filter((v) => v.fase !== 'scartato');
+  const tuoi = [], lavoro = [];
+  for (const v of vs) {
+    if (v.fase === 'approvazione_progetto') tuoi.push({ v, perche: 'Progetto da approvare prima di spendere', bottone: 'Guarda il progetto', fa: 'scheda' });
+    else if (v.fase === 'approvazione_copione') tuoi.push({ v, perche: 'Copione da leggere', bottone: 'Leggi', fa: 'scheda' });
+    else if (v.fase === 'approvazione_storyboard') tuoi.push({ v, perche: 'Storyboard da guardare', bottone: 'Guarda le scene', fa: 'scheda' });
+    else if (v.fase === 'approvazione_finale') tuoi.push({ v, perche: 'Video montato: guardalo e approvalo', bottone: 'Guarda', fa: 'guarda' });
+    else if (v.fase === 'errore') tuoi.push({ v, perche: `Fermo: ${String(v.errore || '').slice(0, 90)}`, bottone: 'Vedi', fa: 'scheda', rosso: true });
+    else if (v.fase === 'pronto') tuoi.push({ v, perche: v.metadati?.pacchetto && v.metadati?.shorts_stato === 'fatto' ? 'Pronto da pubblicare: video, Short e testi' : 'Pronto (pacchetto in preparazione)', bottone: v.metadati?.pacchetto && v.metadati?.shorts_stato === 'fatto' ? '📦 Pubblica' : 'Guarda', fa: v.metadati?.pacchetto && v.metadati?.shorts_stato === 'fatto' ? 'pacchetto' : 'guarda' });
+    else if (MINUTI_FASE[v.fase] || (v.metadati?.shorts_stato === 'in_corso')) lavoro.push(v);
+  }
+  // in lavorazione anche gli Short di un video già approvato
+  vs.filter((v) => ['pronto', 'approvazione_finale'].includes(v.fase) && v.metadati?.shorts_stato === 'in_corso' && !lavoro.includes(v)).forEach((v) => lavoro.push(v));
+  const ora = new Date(), giorno = ora.toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' });
+  const notOk = typeof Notification !== 'undefined' && Notification.permission === 'granted';
+  const copertina = (v) => { const x = videoDi(v); return x.poster ? `<img src="${esc(x.poster)}" alt="" loading="lazy">` : `<span>${I.archivio}</span>`; };
+  const stima = (v) => {
+    if (v.metadati?.shorts_stato === 'in_corso' && !MINUTI_FASE[v.fase]) return 'Short e pacchetto · circa 10 min';
+    const att = S.lavori.find((l) => l.video_id === v.id && l.stato === 'al_lavoro');
+    const da = Math.max(0, Math.round((Date.now() - new Date(v.aggiornato_il)) / 60000));
+    const resto = Math.max(1, (MINUTI_FASE[v.fase] || 10) - da);
+    return `${esc(FASI[v.fase] || v.fase)}${att ? ' · ' + esc(agente(att.agente).nome) + (att.progresso ? ` ${att.progresso}%` : '') : ''} · ${da > (MINUTI_FASE[v.fase] || 10) * 2 ? 'ci sta mettendo più del solito' : 'circa ' + resto + ' min'}`;
+  };
+  $('#pagina').innerHTML = `
+    <div class="testa-pag"><div><h1 class="serif">Oggi</h1><p>${esc(giorno.charAt(0).toUpperCase() + giorno.slice(1))}</p></div></div>
+    ${notOk ? '' : `<button class="oggi-avviso" id="oggiNot"><b>🔔 Attiva le notifiche</b><span>Così ti avviso io quando un video è pronto o qualcosa si ferma: non devi più venire a controllare.</span></button>`}
+    <div class="sezione">Tocca a te ${tuoi.length ? `· ${tuoi.length}` : ''}</div>
+    <div class="oggi-lista">${tuoi.length ? tuoi.map((t, i) => `
+      <div class="oggi-voce ${t.rosso ? 'rosso' : ''}" data-t="${i}"><div class="oggi-cop">${copertina(t.v)}</div>
+        <div class="oggi-testo"><b>${esc(t.v.titolo)}</b><span>${esc(t.perche)}</span></div>
+        <button class="btn ${t.rosso ? '' : 'oro'} sm" data-t="${i}">${t.bottone}</button></div>`).join('') : '<div class="vuoto" style="padding:22px">Niente da fare per te adesso. Ti avviso io quando serve.</div>'}</div>
+    <div class="sezione" style="margin-top:22px">Agenti al lavoro ${lavoro.length ? `· ${lavoro.length}` : ''}</div>
+    <div class="oggi-lista">${lavoro.length ? lavoro.map((v) => `
+      <div class="oggi-voce" data-v="${v.id}"><div class="oggi-cop lavora"><i></i></div>
+        <div class="oggi-testo"><b>${esc(v.titolo)}</b><span>${stima(v)}</span></div></div>`).join('') : '<div class="vuoto" style="padding:22px">Nessun video in lavorazione in questo momento.</div>'}</div>
+    <div class="sezione" style="margin-top:22px">Redazione</div>
+    <div class="redazione" id="redazione"></div>`;
+  $('#oggiNot') && ($('#oggiNot').onclick = attivaNotifiche);
+  $$('[data-t]').forEach((el) => (el.onclick = (e) => {
+    e.stopPropagation(); vibra();
+    const t = tuoi[+el.dataset.t];
+    if (t.fa === 'guarda') guardaVideo(t.v.id); else if (t.fa === 'pacchetto') apriPacchetto(t.v.id); else apriVideo(t.v.id);
+  }));
+  $$('[data-v]', $('#pagina')).forEach((el) => (el.onclick = () => { vibra(); apriVideo(el.dataset.v); }));
+  disegnaRedazione();
+}
+
+// =====================================================================
 // IDEE
 // =====================================================================
 async function paginaIdee() {
@@ -1217,5 +1272,5 @@ function schedaCanale(c = null) {
   }));
 }
 
-const PAGINE = { ufficio: paginaUfficio, produzioni: paginaProduzioni, archivio: paginaArchivio, idee: paginaIdee, agenti: paginaAgenti, canali: paginaCanali, impostazioni: paginaImpostazioni };
+const PAGINE = { oggi: paginaOggi, ufficio: paginaUfficio, produzioni: paginaProduzioni, archivio: paginaArchivio, idee: paginaIdee, agenti: paginaAgenti, canali: paginaCanali, impostazioni: paginaImpostazioni };
 avvio();
