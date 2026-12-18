@@ -71,7 +71,7 @@ export const Sottotitoli: React.FC<{ voce?: string; parole?: Parola[]; durata: n
     })();
 
   // Raggruppa in blocchi da max N parole (spezza sulla punteggiatura)
-  const maxN = verticale ? 3 : 7;
+  const maxN = verticale ? 4 : 7;
   const blocchi: Parola[][] = [];
   let cur: Parola[] = [];
   lista.forEach((p) => {
@@ -83,6 +83,8 @@ export const Sottotitoli: React.FC<{ voce?: string; parole?: Parola[]; durata: n
   });
   if (cur.length) blocchi.push(cur);
 
+  // durante la dissolvenza verso la scena dopo (ultimi 12 frame) la frase esce: mai due sottotitoli sovrapposti
+  if (f >= Math.round(durata * fps) - 12) return null;
   const idx = blocchi.findIndex((b, i) => t >= b[0].t && (i === blocchi.length - 1 || t < blocchi[i + 1][0].t));
   if (idx < 0) return null;
   const blocco = blocchi[idx];

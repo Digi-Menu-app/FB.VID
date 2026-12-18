@@ -991,11 +991,18 @@ function guardaVideo(id) {
     ${x.hd ? `<a class="btn sm" href="${esc(x.hd)}" target="_blank" rel="noopener" style="margin-top:10px">${I.installa} Scarica HD per YouTube</a>` : ''}
     ${(() => { const sh = conUrl(v.metadati?.shorts) || []; if (v.metadati?.shorts_stato === 'in_corso') return '<div class="nota-costo" style="margin-top:14px">Short e Reel in montaggio…</div>'; return sh.length ? `<div class="sezione" style="margin-top:16px">Short e Reel</div><div class="short-fila">${sh.map((x, i) => `<button class="short-mini" data-shv="${i}">${x.poster ? `<img src="${esc(x.poster)}" alt="">` : ''}<span>${esc(x.durata || '')}</span></button>`).join('')}</div>` : ''; })()}
     ${v.metadati?.titoli_proposti?.length ? `<div class="sezione" style="margin-top:16px">Titoli proposti</div><ul class="arch-titoli">${v.metadati.titoli_proposti.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
+    ${v.piano?.length && ['approvazione_finale', 'pronto'].includes(v.fase) ? '<button class="btn" data-a="revisione" style="margin-top:12px;width:100%">🔍 Ripassa dal controllo qualità</button><div class="nota-costo">Rifà solo le scene fuori regola, poi rimonta video, Short e pacchetto. Circa 0,30 $</div>' : ''}
     <div class="azioni">${az}<button class="btn ghost" data-a="scheda">Scheda completa</button></div>`,
   (m, chiudi) => { $$('[data-shv]', m).forEach((b) => (b.onclick = () => { const x = (conUrl(v.metadati?.shorts) || [])[+b.dataset.shv]; chiudi(); guardaShort({ ...x, titolo: v.titolo }); })); $$('[data-a]', m).forEach((b) => (b.onclick = async () => {
     const a = b.dataset.a;
     if (a === 'scheda') { chiudi(); return apriVideo(v.id); }
     if (a === 'pacchetto') { chiudi(); return apriPacchetto(v.id); }
+    if (a === 'revisione') {
+      if (!confirm('Ripassare il video dal controllo qualità? Si rifanno solo le scene che non seguono le regole, poi si rimonta.')) return;
+      const { error } = await sb.from('fv_video').update({ fase: 'correzione', errore: null, metadati: { ...(v.metadati || {}), revisione: true } }).eq('id', v.id);
+      if (error) return toast('Non riuscito: riprova');
+      chiudi(); toast('Mandato al controllo qualità: ti avviso quando è rimontato'); return ricarica(() => { if (S.pagina === 'archivio') paginaArchivio(); else aggiorna(); });
+    }
     if (a === 'correggi') { await sb.from('fv_video').update({ fase: 'approvazione_storyboard' }).eq('id', v.id); chiudi(); await caricaTutto(); return apriVideo(v.id); }
     if (a === 'scartato' && !confirm('Scartare questo video? Gli agenti ne prepareranno un altro al suo posto.')) return;
     if (m._occupato) return; m._occupato = true; $$('[data-a]', m).forEach((x) => (x.disabled = true)); b.textContent = 'Un attimo…';

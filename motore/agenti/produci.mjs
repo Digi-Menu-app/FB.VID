@@ -475,17 +475,54 @@ Rispondi SOLO con \`\`\`json [ ... ]` });
     } else if (p.tipo === 'giornale' && p.titolo && p.testata) {
       Object.assign(s, { tipo: 'giornale', testata: p.testata, data: p.data || '', titolo: p.titolo, sottotitolo: p.sottotitolo || '', ricostruzione: true }); fatto = true;
     } else if (p.tipo === 'cartello' && sensato(p.testo)) {
-      Object.assign(s, { tipo: 'citazione', testo: testoSchermo(p.testo), autore: p.autore || s.persona || '', virgolette: false }); fatto = true;
+      Object.assign(s, { tipo: 'citazione', testo: testoSchermo(p.testo), autore: p.autore || s.persona || '', virgolette: false, regia: true }); fatto = true;
     }
     if (!fatto) {
       // mai il "soggetto" (istruzione interna di ricerca) né un nome da solo: una frase che si capisce anche senza audio
       const narr = String(s.voce || '').split(/(?<=[.!?])\s+/)[0].split(/\s+/).slice(0, 9).join(' ').replace(/[,;:]$/, '');
       const frase = [s.titolo_schermo, narr].find(sensato) || s.persona || ' ';
-      Object.assign(s, { tipo: 'citazione', testo: testoSchermo(frase), autore: frase === s.persona ? (s.ruolo || '') : (s.persona || ''), virgolette: false });
+      Object.assign(s, { tipo: 'citazione', testo: testoSchermo(frase), autore: frase === s.persona ? (s.ruolo || '') : (s.persona || ''), virgolette: false, riserva: true });
     }
     conteggio[s.tipo + (s.dettaglio ? '-dettaglio' : '')] = (conteggio[s.tipo + (s.dettaglio ? '-dettaglio' : '')] || 0) + 1;
   }
   await log('photo_editor', 'Regia visiva: ' + Object.entries(conteggio).map(([k, n]) => `${n} ${k}`).join(', '), 'ok');
+}
+
+// ---------- CONTROLLO QUALITÀ: le regole di Sule, scena per scena. Si rifà SOLO ciò che non le rispetta ----------
+// 1) mai la stessa immagine due volte  2) quando manca la foto, una grafica nostra con numeri, date, luoghi, fatti
+// 3) niente cartelli di ripiego, niente testi interni o descrizioni di immagini, niente virgolette finte
+function difettiScene(scene) {
+  const dif = [], usi = new Map();
+  scene.forEach((s, i) => {
+    if (s.tipo === 'foto' && (s.src || s.video)) {
+      const u = s.fonteUrl || s.src || s.video;
+      if (usi.has(u)) dif.push({ i, motivo: `stessa immagine della scena ${usi.get(u) + 1}` }); else usi.set(u, i);
+    }
+    if (s.tipo === 'citazione') {
+      const vera = s.autore && s.virgolette !== false; // frase vera di una persona: si tiene
+      if (s.riserva || (s.virgolette === false && !s.regia)) dif.push({ i, motivo: 'cartello di ripiego' });
+      else if (!vera && !sensato(s.testo)) dif.push({ i, motivo: `testo che non si capisce: «${String(s.testo).slice(0, 50)}»` });
+      else if (s.soggetto && testoSchermo(s.testo) === testoSchermo(s.soggetto)) dif.push({ i, motivo: 'testo interno di ricerca' });
+    }
+    for (const k of ['didascalia', 'etichetta']) if (s[k] && /\b(foto|immagine|ritratto|diversa dalla|repertorio)\b/i.test(s[k])) dif.push({ i, motivo: `${k} con testo interno` });
+  });
+  return [...new Map(dif.map((d) => [d.i, d])).values()];
+}
+async function controlloQualita(v, scene) {
+  const dif = difettiScene(scene);
+  if (!dif.length) { await log('controllo', 'Controllo qualità: tutte le scene rispettano le regole', 'ok'); return []; }
+  await log('controllo', `Controllo qualità: ${dif.length} scene da migliorare (${dif.slice(0, 4).map((d) => `scena ${d.i + 1}: ${d.motivo}`).join(' · ')}${dif.length > 4 ? ' …' : ''}). Il resto resta com'è`, 'avviso');
+  const orig = v.scene?.scene || v.scene || [];
+  for (const { i } of dif) {
+    const s = scene[i], o = orig[i] || {};
+    const tieni = { durata: s.durata, audio: s.audio, parole: s.parole, durataAudio: s.durataAudio, voce: s.voce, sfondo: s.sfondo };
+    scene[i] = { ...o, ...tieni, tipo: 'foto' };
+    for (const k of ['src', 'video', 'layout', 'fuoco', 'primoPiano', 'piano', 'testo', 'autore', 'virgolette', 'riserva', 'regia', 'didascalia', 'etichetta', 'fonteUrl']) delete scene[i][k];
+  }
+  await regiaVisiva(v, scene);
+  const restano = difettiScene(scene).filter((d) => dif.some((x) => x.i === d.i));
+  await log('controllo', `Controllo qualità: ${dif.length - restano.length} scene migliorate con grafiche nostre${restano.length ? `, ${restano.length} restano con una frase del narratore` : ''}`, 'ok');
+  return dif.map((d) => d.i);
 }
 
 // ---------- AGENTE PHOTO EDITOR: Claude guarda i candidati e sceglie (o scarta tutto) ----------
@@ -1087,6 +1124,20 @@ async function main() {
     }
 
     // 3) correzione: si rifanno SOLO le scene segnate da Sule
+    // 3a) revisione del controllo qualità su un video già montato: si rifanno solo le scene fuori regola, poi rimontaggio, Short e pacchetto
+    if (v.fase === 'correzione' && v.piano?.length && v.metadati?.revisione) {
+      await caricaMateriali();
+      const scene = structuredClone(v.piano);
+      const cambiate = await controlloQualita(v, scene);
+      if (cambiate.length) { await salvaMateriali(v, scene); await agenteStoryboard(v, scene, cambiate); }
+      const { data: ora } = await sb.from('fv_video').select('metadati').eq('id', VID).single();
+      const m = { ...(ora?.metadati || {}) }; delete m.revisione; delete m.pacchetto; delete m.shorts; delete m.shorts_stato;
+      await sb.from('fv_video').update({ piano: scene, metadati: m }).eq('id', VID);
+      await fase('montaggio');
+      await log('cervello', `Revisione: ${cambiate.length} scene migliorate, rimonto il video (poi Short e pacchetto nuovi). Spesa API: ${costoStimato()} $`);
+      await preparaPezzi(v, scene, Math.max(2, Number(process.env.PEZZI || 4)));
+      return;
+    }
     if (v.fase === 'correzione' && v.piano?.length) {
       await caricaMateriali();
       const scene = structuredClone(v.piano);
@@ -1113,6 +1164,7 @@ async function main() {
       }
       if (tenute.length) await log('photo_editor', `Scena ${tenute.join(', ')}: non ho trovato un'immagine migliore di quella attuale, la lascio com'era. Prova con un'indicazione diversa`, 'avviso');
       scene.forEach((s) => { delete s._fissa; delete s.nota; });
+      daRifare.push(...(await controlloQualita(v, scene)).filter((i) => !daRifare.includes(i)));
       await salvaMateriali(v, scene);
       await agenteStoryboard(v, scene, [...daRifare, ...soloAnteprima]);
       await sb.from('fv_video').update({ piano: scene }).eq('id', VID);
@@ -1134,6 +1186,7 @@ async function main() {
     for (const d of ['voce', 'img']) if (existsSync(path.join(PUB, d))) rmSync(path.join(PUB, d), { recursive: true });
     await agenteVoce(v, scene);
     await immagini(v, scene);
+    await controlloQualita(v, scene);
     await salvaMateriali(v, scene);
     await agenteStoryboard(v, scene);
     { // metadati riletti adesso: quelli di inizio giro non hanno i crediti delle foto appena scelte (prima venivano cancellati)
@@ -1191,6 +1244,26 @@ async function creaShort(id) {
         s.testo = testoSchermo(narr || s.testo);
       }
     }
+    // nei Reel chi scorre decide in 1 secondo: i cartelli di solo testo diventano foto vere del video (mai doppie nello stesso Short)
+    const foto = v.piano.map((x, j) => ({ x, j })).filter(({ x }) => x.tipo === 'foto' && (x.src || x.video));
+    const usate = new Set(scene.filter((x) => x.tipo === 'foto').map((x) => x.fonteUrl || x.src));
+    const prendi = (j) => foto.filter((f) => !usate.has(f.x.fonteUrl || f.x.src)).sort((a, b) => Math.abs(a.j - j) - Math.abs(b.j - j))[0];
+    scene.forEach((x, k) => {
+      const soloTesto = x.tipo === 'citazione' && !(x.autore && x.virgolette !== false);
+      if (!(soloTesto || (k === 0 && x.tipo !== 'foto'))) return;
+      const f = prendi(da - 1 + k); if (!f) return;
+      for (const c of ['testo', 'autore', 'virgolette', 'riserva', 'regia', 'valore', 'etichetta', 'eventi', 'punti', 'testata', 'titolo']) delete x[c];
+      Object.assign(x, { tipo: 'foto', ...Object.fromEntries(['src', 'video', 'primoPiano', 'piano', 'fuoco', 'fonteUrl'].filter((c) => f.x[c]).map((c) => [c, f.x[c]])), layout: 'pieno', movimento: k % 2 ? 'pan-dx' : 'zoom-in' });
+      usate.add(f.x.fonteUrl || f.x.src);
+    });
+    // la stessa immagine due volte nello stesso Short: la seconda diventa un'altra foto del video
+    const viste = new Set();
+    scene.forEach((x, k) => {
+      if (x.tipo !== 'foto' || !x.src) return;
+      const u = x.fonteUrl || x.src;
+      if (viste.has(u)) { const f = prendi(da - 1 + k); if (f) { Object.assign(x, { src: f.x.src, video: f.x.video, primoPiano: f.x.primoPiano, piano: f.x.piano, fonteUrl: f.x.fonteUrl }); usate.add(f.x.fonteUrl || f.x.src); } }
+      viste.add(x.fonteUrl || x.src);
+    });
     sfondiContesto(scene);
     const video = { titolo: v.titolo, formato: 'verticale', gancio: testoSchermo(sh.gancio), scene, musiche: scegliMusiche(scene, 30) };
     const comp = await selectComposition({ serveUrl, id: 'Short', inputProps: { video } });
