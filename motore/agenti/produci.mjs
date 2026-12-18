@@ -1226,7 +1226,7 @@ function creditiDaPiano(piano) {
   for (const s of piano || []) {
     const u = s.fonteUrl; if (!u || visti.has(u)) continue; visti.add(u);
     if (/wikimedia\.org/.test(u)) {
-      const nome = decodeURIComponent(u.split('/').pop() || '').replace(/^\d+px-/, '');
+      const nome = decodeURIComponent(u.split(/[?#]/)[0].split('/').pop() || '').replace(/^\d+px-/, '');
       righe.push(`Wikimedia Commons${s.autore ? ' — ' + s.autore : ''}: https://commons.wikimedia.org/wiki/File:${encodeURIComponent(nome.replace(/ /g, '_'))}`);
     } else if (/pixabay/.test(u)) righe.push('Pixabay (Pixabay Content License)');
     else { try { righe.push(new URL(u).hostname.replace(/^www\./, '')); } catch { /* niente */ } }
