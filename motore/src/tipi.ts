@@ -28,6 +28,7 @@ export type Scena = Base &
         dettaglio?: boolean; // particolare ingrandito di una foto già usata
         primoPiano?: string; // soggetto scontornato (profondità 2.5D)
         piano?: string; // sfondo ricostruito dietro al soggetto
+        titolo_schermo?: string; // frase che si capisce senza audio (riempie il lato del ritratto)
       }
     | { tipo: "timeline"; titolo?: string; eventi: { anno: string; testo: string }[] }
     | {

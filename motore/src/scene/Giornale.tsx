@@ -65,10 +65,16 @@ export const Giornale: React.FC<{ testata: string; data: string; titolo: string;
 };
 
 // Numero grande in oro metallico che conta fino al valore (con i decimali giusti, formato italiano)
-export const Numero: React.FC<{ valore: number; prefisso?: string; suffisso?: string; etichetta: string; separatore?: boolean }> = ({ valore, prefisso = "", suffisso = "", etichetta, separatore = true }) => {
-  const f = useCurrentFrame();
-  const { width, height, durationInFrames } = useVideoConfig();
+// "dal": frame in cui il narratore pronuncia il numero. Prima si vede il contesto (la frase), poi il numero arriva insieme alla voce.
+export const Numero: React.FC<{ valore: number; prefisso?: string; suffisso?: string; etichetta: string; separatore?: boolean; dal?: number }> = ({ valore, prefisso = "", suffisso = "", etichetta: et, separatore = true, dal = 0 }) => {
+  const fv = useCurrentFrame();
+  const { width, height, durationInFrames: dTot } = useVideoConfig();
   const verticale = height > width;
+  const etichetta = String(et || "").replace(/\s*\([^)]*\)/g, "").trim();
+  const ritardo = Math.max(0, Math.min(dal - 8, dTot - 60));
+  const f = fv - ritardo;
+  const durationInFrames = dTot - ritardo;
+  const attesa = ritardo > 0 ? interpolate(fv, [6, 20, ritardo - 4, ritardo + 8], [0, 1, 1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }) : 0;
   const fine = Math.min(64, durationInFrames - 24);
   const p = interpolate(f, [8, fine], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp", easing: ease });
   const dec = decimaliDi(valore);
@@ -81,7 +87,12 @@ export const Numero: React.FC<{ valore: number; prefisso?: string; suffisso?: st
   return (
     <AbsoluteFill>
       <Fondo />
-      <AbsoluteFill style={{ justifyContent: "center", alignItems: "center", transform: `scale(${z})` }}>
+      {attesa > 0 && (
+        <AbsoluteFill style={{ justifyContent: "center", alignItems: "center", opacity: attesa, padding: "0 160px" }}>
+          <div style={{ fontFamily: TEMA.fontTitolo, fontWeight: 900, fontSize: verticale ? 74 : 72, lineHeight: 1.12, color: TEMA.testo, textAlign: "center", maxWidth: 1400, textShadow: "0 6px 30px rgba(0,0,0,0.7)", transform: `translateY(${(1 - attesa) * 14}px)` }}>{etichetta.charAt(0).toUpperCase() + etichetta.slice(1)}</div>
+        </AbsoluteFill>
+      )}
+      <AbsoluteFill style={{ justifyContent: "center", alignItems: "center", transform: `scale(${z})`, opacity: ritardo > 0 ? interpolate(fv, [ritardo - 2, ritardo + 10], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp" }) : 1 }}>
         {/* anello di luce che si chiude all'arrivo */}
         <div style={{ position: "absolute", width: 760, height: 760, borderRadius: "50%", border: "1px solid rgba(212,162,76,0.25)", transform: `scale(${0.8 + 0.2 * p})`, opacity: 0.6 * (1 - arrivo * 0.5) }} />
         <div style={{ position: "absolute", width: 760, height: 760, borderRadius: "50%", background: `conic-gradient(rgba(247,220,151,0.55) ${p * 360}deg, transparent 0deg)`, WebkitMask: "radial-gradient(circle, transparent 378px, #000 379px, #000 381px, transparent 382px)", mask: "radial-gradient(circle, transparent 378px, #000 379px, #000 381px, transparent 382px)" }} />

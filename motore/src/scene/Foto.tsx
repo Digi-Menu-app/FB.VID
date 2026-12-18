@@ -16,6 +16,39 @@ type Props = {
   dettaglio?: boolean; // particolare ingrandito di una foto già usata
   primoPiano?: string; // soggetto scontornato (PNG) per la profondità 2.5D
   piano?: string; // sfondo ricostruito dietro al soggetto
+  titolo?: string; // frase che si capisce senza audio: riempie la metà libera accanto al ritratto
+};
+
+// Pannello a sinistra del ritratto: luogo/epoca in oro, frase grande, nome e ruolo sotto. Mai metà schermo vuota.
+const Lato: React.FC<{ titolo?: string; didascalia?: string; nome?: string; ruolo?: string }> = ({ titolo, didascalia, nome, ruolo }) => {
+  const f = useCurrentFrame();
+  const { durationInFrames } = useVideoConfig();
+  const inK = useEntrata(6, 20);
+  const inT = useEntrata(12, 26);
+  const inN = useEntrata(24, 22);
+  const out = interpolate(f, [durationInFrames - 20, durationInFrames - 6], [1, 0], clamp);
+  const grande = titolo || nome || didascalia || "";
+  const lungo = grande.length > 46;
+  return (
+    <div style={{ position: "absolute", left: 130, width: 860, top: 0, bottom: 0, display: "flex", flexDirection: "column", justifyContent: "center", opacity: out }}>
+      {didascalia && grande !== didascalia && (
+        <div style={{ display: "flex", alignItems: "center", gap: 18, opacity: inK, marginBottom: 30 }}>
+          <div style={{ width: 64 * inK, height: 2, background: TEMA.accento, boxShadow: `0 0 12px ${TEMA.accento}` }} />
+          <div style={{ fontFamily: TEMA.fontTesto, fontWeight: 600, fontSize: 30, letterSpacing: 6, textTransform: "uppercase", color: TEMA.accento }}>{didascalia}</div>
+        </div>
+      )}
+      <div style={{ overflow: "hidden", paddingBottom: 8 }}>
+        <div style={{ fontFamily: TEMA.fontTitolo, fontWeight: 900, fontSize: lungo ? 68 : 84, lineHeight: 1.08, color: TEMA.testo, transform: `translateY(${(1 - inT) * 100}%)`, textShadow: "0 6px 30px rgba(0,0,0,0.7)" }}>{grande}</div>
+      </div>
+      <div style={{ width: 120 * inT, height: 3, background: TEMA.accento, marginTop: 30, boxShadow: `0 0 14px ${TEMA.accento}` }} />
+      {nome && grande !== nome && (
+        <div style={{ marginTop: 28, opacity: inN, transform: `translateY(${(1 - inN) * 16}px)` }}>
+          <div style={{ fontFamily: TEMA.fontTesto, fontWeight: 700, fontSize: 38, color: TEMA.testo }}>{nome}</div>
+          {ruolo && <div style={{ fontFamily: TEMA.fontTesto, fontWeight: 600, fontSize: 24, letterSpacing: 4, textTransform: "uppercase", color: TEMA.accento, marginTop: 8 }}>{ruolo}</div>}
+        </div>
+      )}
+    </div>
+  );
 };
 
 const clamp = { extrapolateLeft: "clamp", extrapolateRight: "clamp" } as const;
@@ -65,7 +98,7 @@ const Testi: React.FC<{ didascalia?: string; nome?: string; ruolo?: string; vert
 );
 
 // Foto d'archivio con movimento di camera; con soggetto scontornato diventa 2.5D (il soggetto si stacca dallo sfondo)
-export const Foto: React.FC<Props> = ({ src, movimento = "zoom-in", didascalia, nome, ruolo, fuoco, layout = "pieno", video, dettaglio, primoPiano, piano }) => {
+export const Foto: React.FC<Props> = ({ src, movimento = "zoom-in", didascalia, nome, ruolo, fuoco, layout = "pieno", video, dettaglio, primoPiano, piano, titolo }) => {
   const f = useCurrentFrame();
   const { durationInFrames, height, width } = useVideoConfig();
   const p = interpolate(f, [0, durationInFrames], [0, 1], { easing: ease });
@@ -112,13 +145,12 @@ export const Foto: React.FC<Props> = ({ src, movimento = "zoom-in", didascalia, 
           <Img src={staticFile(src)} style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: pos, filter: "blur(34px) brightness(0.32) saturate(0.8)" }} />
         </AbsoluteFill>
         <AbsoluteFill style={{ background: "linear-gradient(90deg, rgba(10,9,8,0.92) 0%, rgba(10,9,8,0.55) 45%, rgba(10,9,8,0.1) 100%)" }} />
-        <div style={{ position: "absolute", right: 150, top: 110, bottom: 110, aspectRatio: "3 / 4", borderRadius: 6, overflow: "hidden", boxShadow: "0 50px 100px rgba(0,0,0,0.75), 0 0 0 1px rgba(212,162,76,0.35)", opacity: entra, transform: `perspective(1600px) rotateY(${interpolate(entra, [0, 1], [-14, -4])}deg) translateX(${(1 - entra) * 80}px)` }}>
+        <div style={{ position: "absolute", right: 110, top: 70, bottom: 70, aspectRatio: "3 / 4", borderRadius: 6, overflow: "hidden", boxShadow: "0 50px 100px rgba(0,0,0,0.75), 0 0 0 1px rgba(212,162,76,0.35)", opacity: entra, transform: `perspective(1600px) rotateY(${interpolate(entra, [0, 1], [-14, -4])}deg) translateX(${(1 - entra) * 80}px)` }}>
           <Img src={staticFile(src)} style={{ width: "100%", height: "100%", objectFit: "cover", objectPosition: pos, transform: `scale(${z})`, transformOrigin: pos, filter: filtroGrado }} />
           <div style={{ position: "absolute", inset: 0, boxShadow: "inset 0 0 120px rgba(0,0,0,0.45)" }} />
           <div style={{ position: "absolute", inset: 0, background: `linear-gradient(${110 + 40 * p}deg, transparent 30%, rgba(255,240,210,0.10) 45%, transparent 60%)` }} />
         </div>
-        {didascalia && <Didascalia testo={didascalia} verticale={false} />}
-        {nome && <Scheda nome={nome} ruolo={ruolo} verticale={false} sx={130} basso={420} />}
+        {titolo || nome || didascalia ? <Lato titolo={titolo} didascalia={didascalia} nome={nome} ruolo={ruolo} /> : null}
       </AbsoluteFill>
     );
   }

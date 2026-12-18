@@ -2,7 +2,7 @@ import React from "react";
 import { AbsoluteFill, Audio, Sequence, staticFile, interpolate, useVideoConfig } from "remotion";
 import { TransitionSeries, linearTiming } from "@remotion/transitions";
 import { fade } from "@remotion/transitions/fade";
-import { TEMA } from "./tema";
+import { FPS, TEMA } from "./tema";
 import type { Scena, Video } from "./tipi";
 import { Pellicola, Sottotitoli } from "./scene/comuni";
 import { SfondoCtx } from "./scene/look";
@@ -14,15 +14,23 @@ import { Giornale, Numero } from "./scene/Giornale";
 
 export const DISSOLVENZA = 12; // frame di dissolvenza tra le scene
 
+// frame in cui il narratore pronuncia il numero: la grafica non deve anticipare la voce
+const momentoNumero = (s: Scena): number => {
+  if (s.tipo !== "numero" || !s.parole?.length) return 0;
+  const cifre = String(s.valore).replace(/\D/g, "");
+  const p = s.parole.find((x) => { const d = x.w.replace(/\D/g, ""); return d.length > 0 && (d === cifre || d.startsWith(cifre) || cifre.startsWith(d)); });
+  return p ? Math.round(p.t * FPS) : 0;
+};
+
 const Contenuto: React.FC<{ s: Scena }> = ({ s }) => {
   switch (s.tipo) {
     case "intro": return <Intro titolo={s.titolo} sottotitolo={s.sottotitolo} />;
     case "capitolo": return <Capitolo numero={s.numero} titolo={s.titolo} />;
-    case "foto": return <Foto src={s.src} movimento={s.movimento} didascalia={s.didascalia} nome={s.nome} ruolo={s.ruolo} fuoco={s.fuoco} layout={s.layout} video={s.video} dettaglio={s.dettaglio} primoPiano={s.primoPiano} piano={s.piano} />;
+    case "foto": return <Foto src={s.src} movimento={s.movimento} didascalia={s.didascalia} nome={s.nome} ruolo={s.ruolo} fuoco={s.fuoco} layout={s.layout} video={s.video} dettaglio={s.dettaglio} primoPiano={s.primoPiano} piano={s.piano} titolo={s.titolo_schermo} />;
     case "timeline": return <Timeline titolo={s.titolo} eventi={s.eventi} />;
     case "mappa": return <Mappa zona={s.zona} punti={s.punti} percorso={s.percorso} />;
     case "giornale": return <Giornale testata={s.testata} data={s.data} titolo={s.titolo} sottotitolo={s.sottotitolo} ricostruzione={s.ricostruzione} corpo={s.voce} />;
-    case "numero": return <Numero valore={s.valore} prefisso={s.prefisso} suffisso={s.suffisso} etichetta={s.etichetta} separatore={s.separatore} />;
+    case "numero": return <Numero valore={s.valore} prefisso={s.prefisso} suffisso={s.suffisso} etichetta={s.etichetta} separatore={s.separatore} dal={momentoNumero(s)} />;
     case "citazione": return <Citazione testo={s.testo} autore={s.autore} virgolette={s.virgolette} />;
   }
 };

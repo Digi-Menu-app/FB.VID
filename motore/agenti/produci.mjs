@@ -407,6 +407,16 @@ async function profondita(scene) {
 }
 
 // ---------- REGIA VISIVA: per le scene senza foto sceglie grafica o dettaglio, mai la stessa foto di fila ----------
+// testo a schermo: niente fonti tra parentesi, niente istruzioni interne, niente nomi da soli ("Enzo Ferrari nel 1963")
+const testoSchermo = (t) => String(t || '').replace(/\s*\([^)]*\)/g, '').replace(/\s+/g, ' ').trim();
+const sensato = (t) => {
+  const x = testoSchermo(t);
+  if (x.split(' ').length < 3) return false;
+  if (/\b(foto|fotografia|immagine|ritratto|inquadratura|scena|diversa dalla|repertorio)\b/i.test(x)) return false;
+  if (/^[A-ZÀ-Ý][\p{L}.'’-]*(\s+[A-ZÀ-Ý][\p{L}.'’-]*){0,3}\s+(nel|negli|nei|anni)\b[\s\d'’]*$/u.test(x)) return false;
+  return true;
+};
+
 async function regiaVisiva(v, scene) {
   const orfane = scene.map((s, i) => [s, i]).filter(([s]) => s.tipo === 'foto' && !s.src);
   if (!orfane.length) return;
@@ -423,12 +433,13 @@ Scene da risolvere:
 ${orfane.map(([s, i]) => `${i}: narratore «${(s.voce || '').slice(0, 220)}» — doveva mostrare: ${s.soggetto || s.cerca?.[0] || ''}${s.persona ? ' — persona: ' + s.persona : ''}`).join('\n')}
 
 Per ogni scena una sola di queste soluzioni:
-- {"scena": n, "tipo": "numero", "valore": numero, "prefisso": "", "suffisso": "", "etichetta": "breve"} → se la frase contiene una cifra importante
+- {"scena": n, "tipo": "numero", "valore": numero, "prefisso": "", "suffisso": "", "etichetta": "cosa misura, con contesto (es. giorni di trattativa tra Ford e Ferrari)"} → se la frase contiene una cifra importante; il numero compare quando il narratore lo pronuncia, prima si legge l'etichetta
 - {"scena": n, "tipo": "timeline", "titolo": "", "eventi": [{"anno": "1946", "testo": "breve"}]} → per date in sequenza (2-4 eventi)
 - {"scena": n, "tipo": "mappa", "zona": "italia|europa|mondo", "punti": [{"nome": "", "lat": 0, "lon": 0, "anno": ""}], "percorso": false} → per luoghi o espansione
 - {"scena": n, "tipo": "giornale", "testata": "", "data": "", "titolo": "", "sottotitolo": "", "ricostruzione": true} → per un evento pubblico (è una ricostruzione grafica, non un vero articolo)
-- {"scena": n, "tipo": "persona", "nome": "", "ruolo": ""} → presentazione elegante di una persona di cui non c'è foto
-- {"scena": n, "tipo": "cartello", "testo": "max 8 parole"} → una frase chiave in tipografia
+- {"scena": n, "tipo": "cartello", "testo": "4-9 parole", "autore": "nome della persona di cui si parla, se c'è"} → una frase chiave in tipografia
+REGOLA D'ORO DEL TESTO A SCHERMO: chi guarda senza audio deve capire. Ogni cartello dice chi, cosa e quando (es. "Enzo Ferrari accetta di trattare con Ford, 1963"), mai un nome da solo o un'etichetta vuota ("Enzo Ferrari nel 1963"), mai descrizioni di immagini o istruzioni interne ("seconda foto", "ritratto diverso"), mai fonti tra parentesi.
+Timeline: "anno" cortissimo ("1963" o "10 apr 1963", max 11 caratteri), "testo" di 3-6 parole, titolo che dice l'argomento (es. "La trattativa Ford-Ferrari").
 Usa solo fatti presenti nella frase o certi. Alterna le soluzioni: non più di 2 scene di fila dello stesso tipo.
 Rispondi SOLO con \`\`\`json [ ... ]` });
     piano = estraiJSON(testo);
@@ -452,21 +463,21 @@ Rispondi SOLO con \`\`\`json [ ... ]` });
         usi.set(src, (usi.get(src) || 0) + 1); fatto = true;
       }
     } else if (p.tipo === 'numero' && Number.isFinite(+p.valore) && p.etichetta) {
-      Object.assign(s, { tipo: 'numero', valore: +p.valore, prefisso: p.prefisso || '', suffisso: p.suffisso || '', etichetta: String(p.etichetta).slice(0, 60) }); fatto = true;
+      Object.assign(s, { tipo: 'numero', valore: +p.valore, prefisso: p.prefisso || '', suffisso: p.suffisso || '', etichetta: testoSchermo(p.etichetta).slice(0, 70) }); fatto = true;
     } else if (p.tipo === 'timeline' && Array.isArray(p.eventi) && p.eventi.length >= 2) {
-      Object.assign(s, { tipo: 'timeline', titolo: p.titolo || '', eventi: p.eventi.slice(0, 4).map((e) => ({ anno: String(e.anno), testo: String(e.testo).slice(0, 60) })) }); fatto = true;
+      Object.assign(s, { tipo: 'timeline', titolo: testoSchermo(p.titolo), eventi: p.eventi.slice(0, 4).map((e) => ({ anno: String(e.anno), testo: testoSchermo(e.testo).slice(0, 60) })) }); fatto = true;
     } else if (p.tipo === 'mappa' && Array.isArray(p.punti) && p.punti.length && p.punti.every((x) => Number.isFinite(+x.lat) && Number.isFinite(+x.lon))) {
       Object.assign(s, { tipo: 'mappa', zona: ['italia', 'europa', 'mondo'].includes(p.zona) ? p.zona : 'europa', punti: p.punti.slice(0, 6).map((x) => ({ nome: x.nome, lat: +x.lat, lon: +x.lon, ...(x.anno ? { anno: String(x.anno) } : {}) })), percorso: !!p.percorso }); fatto = true;
     } else if (p.tipo === 'giornale' && p.titolo && p.testata) {
       Object.assign(s, { tipo: 'giornale', testata: p.testata, data: p.data || '', titolo: p.titolo, sottotitolo: p.sottotitolo || '', ricostruzione: true }); fatto = true;
-    } else if (p.tipo === 'persona' && (p.nome || s.persona)) {
-      Object.assign(s, { tipo: 'citazione', testo: p.nome || s.persona, autore: p.ruolo || s.ruolo || '', virgolette: false }); fatto = true;
+    } else if (p.tipo === 'cartello' && sensato(p.testo)) {
+      Object.assign(s, { tipo: 'citazione', testo: testoSchermo(p.testo), autore: p.autore || s.persona || '', virgolette: false }); fatto = true;
     }
     if (!fatto) {
-      // mai il "soggetto" (è un'istruzione interna di ricerca, es. «seconda foto diversa dalla prima»): solo il nome della persona o le parole del narratore
-      const frase = s.persona ? null : (p.testo || String(s.voce || '').split(/(?<=[.!?])\s+/)[0] || '').split(/\s+/).slice(0, 9).join(' ').replace(/[,;:]$/, '');
-      if (s.persona) Object.assign(s, { tipo: 'citazione', testo: s.persona, autore: s.ruolo || '', virgolette: false });
-      else Object.assign(s, { tipo: 'citazione', testo: frase || ' ', virgolette: false });
+      // mai il "soggetto" (istruzione interna di ricerca) né un nome da solo: una frase che si capisce anche senza audio
+      const narr = String(s.voce || '').split(/(?<=[.!?])\s+/)[0].split(/\s+/).slice(0, 9).join(' ').replace(/[,;:]$/, '');
+      const frase = [s.titolo_schermo, narr].find(sensato) || s.persona || ' ';
+      Object.assign(s, { tipo: 'citazione', testo: testoSchermo(frase), autore: frase === s.persona ? (s.ruolo || '') : (s.persona || ''), virgolette: false });
     }
     conteggio[s.tipo + (s.dettaglio ? '-dettaglio' : '')] = (conteggio[s.tipo + (s.dettaglio ? '-dettaglio' : '')] || 0) + 1;
   }
@@ -527,6 +538,13 @@ Poi verifica il testo a schermo: "didascalia_ok" è true solo se la didascalia d
       s.src = nome;
       s._url = s.fonteUrl = scelta.videoUrl || scelta.url;
       s.layout = s.video ? 'pieno' : h > w * 0.95 ? 'ritratto' : 'pieno';
+      // ritratto: la metà sinistra non resta mai vuota, ci va una frase che si capisce anche senza audio
+      if (s.layout === 'ritratto') {
+        const narr = String(s.voce || '').split(/(?<=[.!?])\s+/)[0].split(/\s+/).slice(0, 10).join(' ').replace(/[,;:]$/, '');
+        const frase = [s.titolo_schermo, narr].find(sensato);
+        if (frase) s.titolo_schermo = testoSchermo(frase); else delete s.titolo_schermo;
+        if (!s.nome && !s.titolo_schermo && s.persona && scelta.nomeOk) { s.nome = s.persona; s.ruolo = s.ruolo || ''; }
+      }
       if (scelta.fuoco && typeof scelta.fuoco.x === 'number') s.fuoco = { x: Math.min(1, Math.max(0, scelta.fuoco.x)), y: Math.min(1, Math.max(0, scelta.fuoco.y)) };
       if (scelte.length < 40) scelte.push({ url: await carica(`scelte/s${String(i + 1).padStart(3, '0')}.jpg`, scelta.mini, 'image/jpeg'), fonte: `Scena ${i + 1} · ${scelta.motivo || scelta.fonte}`.slice(0, 90) });
       crediti.push({ scena: i + 1, fonte: scelta.fonte, autore: scelta.autore, licenza: scelta.licenza, pagina: scelta.pagina });

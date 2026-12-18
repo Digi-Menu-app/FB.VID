@@ -92,10 +92,12 @@ REGOLE:
 5. Ogni "foto" ha 3 ricerche in "cerca": specifiche, in italiano E in inglese, come le scriveresti su Wikimedia Commons (es. "Michele Ferrero", "Ferrero factory Alba", "Nutella jar 1960s").
 6. Usa "mappa" quando si parla di luoghi e spostamenti, "timeline" per sequenze di anni, "numero" per cifre importanti, "giornale" solo per eventi reali (con "ricostruzione": true), "citazione" solo per frasi vere con fonte nel dossier oppure per una frase chiave del narratore senza autore, "capitolo" all'inizio di ogni atto (senza voce, durata 3).
 7. La prima scena è "intro" con il titolo. La frase personale di Sule${v.frase_sule ? ` («${v.frase_sule}»)` : ''} va inserita in un punto naturale, come voce di una scena, testuale.
+8. TESTO A SCHERMO (chi guarda senza audio deve capire): ogni "foto" ha "titolo_schermo", una frase di 4-9 parole che dice chi, cosa e quando (es. "Enzo Ferrari accetta di trattare con Ford, 1963"), mai un nome da solo, mai un'etichetta vuota tipo "Enzo Ferrari nel 1963", mai descrizioni dell'immagine o istruzioni interne ("seconda foto", "ritratto diverso"), mai fonti tra parentesi. Lo stesso vale per i testi di timeline, citazione, giornale e numero.
+9. TIMELINE: "anno" cortissimo (solo "1963" o "10 apr 1963", al massimo 11 caratteri), "testo" di 3-6 parole, senza fonti. Usala solo se gli eventi sono davvero diversi tra loro; il titolo dice di cosa parla (es. "La trattativa Ford-Ferrari"), non solo il periodo.
 Tipi e campi:
 - intro: titolo, sottotitolo
 - capitolo: numero, titolo
-- foto: soggetto (descrizione visiva precisa), persona (opzionale), cerca [3], didascalia (luogo, anno), nome, ruolo (opzionali), movimento ("zoom-in"|"zoom-out"|"pan-sx"|"pan-dx")
+- foto: soggetto (descrizione visiva precisa), titolo_schermo (vedi regola 8), persona (opzionale), cerca [3], didascalia (luogo, anno), nome, ruolo (opzionali), movimento ("zoom-in"|"zoom-out"|"pan-sx"|"pan-dx")
 - mappa: zona ("italia"|"europa"|"mondo"), punti [{nome, lat, lon, anno}], percorso (true se c'è uno spostamento)
 - timeline: titolo, eventi [{anno, testo}] (max 5)
 - giornale: testata, data, titolo, sottotitolo, ricostruzione
