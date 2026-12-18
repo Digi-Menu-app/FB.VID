@@ -1,5 +1,5 @@
-import { Sala } from './sala.js?v=11';
-import { vistaOutput, DEMO } from './banco.js?v=11';
+import { Sala } from './sala.js?v=12';
+import { vistaOutput, DEMO } from './banco.js?v=12';
 
 // Chiave pubblicabile: fatta per stare nel browser. I dati sono protetti dalle regole RLS del database.
 const URL_SB = 'https://pwtevmagvvasteqtdpce.supabase.co';
@@ -421,19 +421,35 @@ function applicaStati(iniziale = false) {
 
 // ---------- anteprime private: sb://anteprime/... diventa un link firmato valido un'ora ----------
 const urlFirmati = new Map(), urlInArrivo = new Set();
+const DURATA_LINK = 6 * 3600; // i link firmati valgono 6 ore e si rinnovano prima di scadere
 function conUrl(o) {
   if (!o) return o;
   const json = JSON.stringify(o), RE = /sb:\/\/anteprime\/([^"\\]+)/g;
-  const mancanti = [...new Set([...json.matchAll(RE)].map((m) => m[1]))].filter((p) => !urlFirmati.has(p) && !urlInArrivo.has(p));
+  const valido = (p) => { const x = urlFirmati.get(p); return x && x.scade > Date.now() + 10 * 60 * 1000; };
+  const mancanti = [...new Set([...json.matchAll(RE)].map((m) => m[1]))].filter((p) => !valido(p) && !urlInArrivo.has(p));
   if (mancanti.length && sb.storage) {
     mancanti.forEach((p) => urlInArrivo.add(p));
-    sb.storage.from('anteprime').createSignedUrls(mancanti, 3600).then(({ data }) => {
-      (data || []).forEach((d) => { if (d.signedUrl) urlFirmati.set(d.path, d.signedUrl); urlInArrivo.delete(d.path); });
+    sb.storage.from('anteprime').createSignedUrls(mancanti, DURATA_LINK).then(({ data }) => {
+      (data || []).forEach((d) => { if (d.signedUrl) urlFirmati.set(d.path, { url: d.signedUrl, scade: Date.now() + DURATA_LINK * 1000 }); });
+    }).catch(() => {}).finally(() => {
+      mancanti.forEach((p) => urlInArrivo.delete(p)); // se è andata male si riprova al prossimo disegno
       disegnaBanco(true);
       const c = $('.cassetto'); if (c) apriVideo(c.dataset.id);
     });
   }
-  return JSON.parse(json.replace(RE, (_, p) => urlFirmati.get(p) || ''));
+  return JSON.parse(json.replace(RE, (_, p) => urlFirmati.get(p)?.url || ''));
+}
+
+// un video che stai guardando (o a schermo intero) non si tocca: il ridisegno aspetta che lo metti in pausa
+function mediaInUso(el) {
+  const vids = el ? [...el.querySelectorAll('video')] : [];
+  return !!(document.fullscreenElement || document.webkitFullscreenElement || vids.some((v) => (!v.paused && !v.ended) || v.webkitDisplayingFullscreen));
+}
+function quandoLibero(el, fn) {
+  if (el._attesa) return; el._attesa = true;
+  const riprova = () => { if (mediaInUso(el)) return; el._attesa = false; ['pause', 'ended', 'webkitendfullscreen'].forEach((e) => el.removeEventListener(e, riprova, true)); document.removeEventListener('fullscreenchange', riprova); fn(); };
+  ['pause', 'ended', 'webkitendfullscreen'].forEach((e) => el.addEventListener(e, riprova, true));
+  document.addEventListener('fullscreenchange', riprova);
 }
 
 // ---------- banco di regia ----------
@@ -477,6 +493,7 @@ function disegnaBanco(forza = false) {
   const out = scelto ? outputDi(scelto.codice) : null;
   const firma = JSON.stringify([scelto?.codice, statoDi(scelto?.codice || ''), out]);
   if (firma === bancoFirma && !forza) return;
+  if (mediaInUso(corpo)) return quandoLibero(corpo, () => disegnaBanco(true));
   bancoFirma = firma;
   if (!scelto) { corpo.innerHTML = `<div class="b-vuoto">${S.videoUfficio || S.demo ? 'Gli agenti non hanno ancora prodotto materiale per questa produzione.' : 'Nessuna produzione selezionata.'}<br>Premi <b>Simula una produzione</b> per vedere come funziona.</div>`; return; }
   corpo.innerHTML = `
@@ -727,7 +744,7 @@ async function apriVideo(id) {
     idea: '<button class="btn oro" data-fase="ricerca">Avvia produzione</button>',
     approvazione_copione: '<button class="btn oro" data-fase="scene">Approva copione e continua</button><button class="btn" data-fase="copione">Rifai il copione</button>',
     approvazione_storyboard: `<button class="btn oro" data-fase="montaggio">Approva e monta</button><button class="btn" data-fase="correzione" ${segnate ? '' : 'disabled'}>${segnate === 1 ? 'Correggi la scena segnata' : segnate ? `Correggi ${segnate} scene segnate` : 'Correggi scene segnate'}</button>`,
-    approvazione_finale: `<button class="btn oro" data-fase="pronto">Approva il video</button>${v.piano?.length ? '<button class="btn" data-fase="approvazione_storyboard">Correggi delle scene</button>' : '<button class="btn" data-fase="montaggio">Rimonta</button>'}<button class="btn ghost rosso" data-fase="scartato">Scarta</button>`,
+    approvazione_finale: `<button class="btn oro" data-fase="pronto">Approva il video</button>${v.piano?.length ? '<button class="btn" data-fase="approvazione_storyboard">Correggi delle scene</button>' : '<button class="btn" data-fase="montaggio" data-costo="1">Rifai immagini e montaggio</button>'}<button class="btn ghost rosso" data-fase="scartato">Scarta</button>`,
     approvazione_storyboard_extra: '',
     pronto: '<button class="btn oro" data-fase="pubblicato">Segna come pubblicato</button>',
     errore: v.metadati?.budget
@@ -740,7 +757,7 @@ async function apriVideo(id) {
   }[v.fase] || '';
   const file = Object.entries(conUrl(v.output) || {}).filter(([, u]) => u).map(([k, u]) => `<a class="btn sm" href="${esc(u)}" target="_blank" rel="noopener">${esc(k)}</a>`).join(' ');
   const scritto = $('#copione', c)?.value;
-  c.innerHTML = `
+  const html = `
     <button class="btn sm chiudi" id="chiudiC">Chiudi</button>
     <div class="sezione">Produzione</div>
     <h1 class="serif" style="margin:6px 0 8px;font-size:32px">${esc(v.titolo)}</h1>
@@ -749,6 +766,10 @@ async function apriVideo(id) {
     ${v.errore ? `<div class="avviso" style="color:var(--err);border-color:var(--err);background:#2a1512;margin-bottom:14px">${esc(v.errore)}</div>` : ''}
     <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:18px">${azioni}<button class="btn" id="guarda">${I.ufficio} Apri nella Sala</button><button class="btn ghost rosso" id="elimina" style="margin-left:auto">Elimina</button></div>
     ${costi ? `<div class="nota-costo">${esc(costi)}</div>` : ''}
+    ${(() => { const o = conUrl(v.output) || {}; const mt = conUrl(ag.find((x) => x.agente === 'montatore')?.output) || {}; const src = o['Anteprima per telefono'] || mt.video; const hd = o['Video completo HD (per YouTube)'] || o['Video completo'] || mt.download;
+      return src || hd ? `<div class="box video-top"><h4>Il video${mt.durata ? ` · ${esc(mt.durata)}` : ''}</h4>
+        ${src ? `<video src="${esc(src)}" controls playsinline preload="metadata" ${mt.poster ? `poster="${esc(mt.poster)}"` : ''}></video>` : '<div class="nota-costo">L\'anteprima si sta caricando…</div>'}
+        ${hd ? `<a class="btn sm" href="${esc(hd)}" target="_blank" rel="noopener" style="margin-top:10px">${I.installa} Scarica il video HD (per YouTube)</a>` : ''}</div>` : ''; })()}
     ${v.piano?.length ? `<div class="box"><h4>Storyboard · ${v.piano.length} scene ${segnate ? `<span class="chip"><i></i>${segnate} da correggere</span>` : ''}</h4>
       <div class="storyboard">${v.piano.map((s, i) => { const u = conUrl(s.anteprima); return `<button class="sb-scena ${s.rifare ? 'segnata' : ''}" data-sc="${i}">${u ? `<img src="${esc(u)}" loading="lazy" alt="">` : '<div class="b-ph"></div>'}<b>${i + 1}</b>${s.rifare ? '<em>da rifare</em>' : ''}</button>`; }).join('')}</div></div>` : ''}
     <div class="box"><h4>Copione</h4>
@@ -765,6 +786,14 @@ async function apriVideo(id) {
       </details>`; }).join('')}</div>
     ${file ? `<div class="box" style="margin-top:16px"><h4>File pronti</h4>${file}</div>` : ''}
     ${v.metadati ? `<div class="box" style="margin-top:16px"><h4>Titolo, descrizione e tag</h4><pre style="white-space:pre-wrap;margin:0">${esc(JSON.stringify(v.metadati, null, 2))}</pre></div>` : ''}`;
+  // si ridisegna solo se qualcosa è cambiato, e mai mentre guardi il video
+  if (c._html === html) return;
+  if (c._html && mediaInUso(c)) return quandoLibero(c, () => apriVideo(id));
+  const scroll = c.scrollTop, aperti = $$('details.passo', c).map((d) => d.open);
+  c._html = html;
+  c.innerHTML = html;
+  if (aperti.length) $$('details.passo', c).forEach((d, k) => { if (aperti[k] !== undefined) d.open = aperti[k]; });
+  c.scrollTop = scroll;
   $('#chiudiC', c).onclick = () => { if (!MOB.matches) return c.remove(); c.style.transform = 'translateY(110%)'; setTimeout(() => c.remove(), 220); };
   $('#guarda', c).onclick = () => { c.remove(); S.videoUfficio = v.id; vai('ufficio'); };
   const salva = () => sb.from('fv_video').update({ copione: $('#copione', c).value, frase_sule: $('#frase', c).value }).eq('id', v.id);
@@ -779,6 +808,7 @@ async function apriVideo(id) {
   });
   $$('[data-fase]', c).forEach((b) => (b.onclick = async () => {
     if (b.dataset.fase === 'ricerca' && v.fase === 'errore' && !confirm('Ricominciare da capo rifà ricerca e copione (circa 1,5 $). Continuare?')) return;
+    if (b.dataset.costo && !confirm('Questo video non ha lo storyboard salvato: gli agenti rifanno tutte le immagini (circa 1,5 $) e il montaggio. Continuare?')) return;
     if (b.dataset.fase === 'scartato' && !confirm('Scartare questo video? Gli agenti ne prepareranno un altro al suo posto.')) return;
     if (b.dataset.fase === 'scene') await salva();
     await sb.from('fv_video').update({ fase: b.dataset.fase, errore: null }).eq('id', v.id);
@@ -797,7 +827,7 @@ function schedaScena(v, i) {
       <label>Nome a schermo</label><input id="nom" value="${esc(s.nome || '')}" placeholder="Nessuno">` : ''}
     <label>Cosa vorresti vedere invece? (facoltativo)</label>
     <textarea id="nota" placeholder="Es. mani che lavorano il cioccolato, una fabbrica degli anni '50…">${esc(s.rifare?.nota || '')}</textarea>
-    <div class="azioni">${s.rifare ? '<button class="btn" id="annulla">Togli segnalazione</button>' : ''}${s.tipo === 'foto' ? '<button class="btn" id="testi">Salva solo i testi</button>' : ''}<button class="btn oro" id="rifai">Rifai questa immagine</button></div>`,
+    <div class="azioni"><button class="btn ghost" data-chiudi>Chiudi</button>${s.rifare ? '<button class="btn" id="annulla">Togli segnalazione</button>' : ''}${s.tipo === 'foto' ? '<button class="btn" id="testi">Salva solo i testi</button>' : ''}<button class="btn oro" id="rifai">Rifai questa immagine</button></div>`,
   (m, chiudi) => {
     const salvaPiano = async (cambia, msg) => {
       const piano = structuredClone(v.piano); cambia(piano[i]);
