@@ -413,6 +413,10 @@ const sensato = (t) => {
   const x = testoSchermo(t);
   if (x.split(' ').length < 3) return false;
   if (/\b(foto|fotografia|immagine|ritratto|inquadratura|scena|diversa dalla|repertorio)\b/i.test(x)) return false;
+  // descrizioni di un'immagine che non c'è ("Veduta aerea dello stabilimento...", "X a Monza negli anni Settanta"): non dicono niente
+  if (/^(veduta|vista|panoramica|panorama|esterno|esterni|interno|interni|facciata|ingresso|dettaglio|primo piano|particolare|logo|insegna|scorcio)\b/i.test(x)) return false;
+  if (/\b(in posa|sullo sfondo|in primo piano|vista dall'alto|ripres[oa])\b/i.test(x)) return false;
+  if (/\b(negli|nei primi|alla fine degli) anni\s+[\w'’]+$/i.test(x)) return false; // "X a Monza negli anni Settanta": didascalia, non notizia
   if (/^[A-ZÀ-Ý][\p{L}.'’-]*(\s+[A-ZÀ-Ý][\p{L}.'’-]*){0,3}\s+(nel|negli|nei|anni)\b[\s\d'’]*$/u.test(x)) return false;
   return true;
 };
@@ -438,7 +442,7 @@ Per ogni scena una sola di queste soluzioni:
 - {"scena": n, "tipo": "mappa", "zona": "italia|europa|mondo", "punti": [{"nome": "", "lat": 0, "lon": 0, "anno": ""}], "percorso": false} → per luoghi o espansione
 - {"scena": n, "tipo": "giornale", "testata": "", "data": "", "titolo": "", "sottotitolo": "", "ricostruzione": true} → per un evento pubblico (è una ricostruzione grafica, non un vero articolo)
 - {"scena": n, "tipo": "cartello", "testo": "4-9 parole", "autore": "nome della persona di cui si parla, se c'è"} → una frase chiave in tipografia
-REGOLA D'ORO DEL TESTO A SCHERMO: chi guarda senza audio deve capire. Ogni cartello dice chi, cosa e quando (es. "Enzo Ferrari accetta di trattare con Ford, 1963"), mai un nome da solo o un'etichetta vuota ("Enzo Ferrari nel 1963"), mai descrizioni di immagini o istruzioni interne ("seconda foto", "ritratto diverso"), mai fonti tra parentesi.
+REGOLA D'ORO DEL TESTO A SCHERMO: chi guarda senza audio deve capire. Il cartello NON descrive l'immagine che manca (vietato: "Veduta aerea dello stabilimento Ferrari", "Enzo Ferrari a Monza negli anni Settanta"): scrive un FATTO che colpisce, come un titolo di giornale, con un verbo. Ogni cartello dice chi, cosa e quando (es. "Enzo Ferrari accetta di trattare con Ford, 1963"), mai un nome da solo o un'etichetta vuota ("Enzo Ferrari nel 1963"), mai descrizioni di immagini o istruzioni interne ("seconda foto", "ritratto diverso"), mai fonti tra parentesi.
 Timeline: "anno" cortissimo ("1963" o "10 apr 1963", max 11 caratteri), "testo" di 3-6 parole, titolo che dice l'argomento (es. "La trattativa Ford-Ferrari").
 Usa solo fatti presenti nella frase o certi. Alterna le soluzioni: non più di 2 scene di fila dello stesso tipo.
 Rispondi SOLO con \`\`\`json [ ... ]` });
