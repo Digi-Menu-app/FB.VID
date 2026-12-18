@@ -1017,7 +1017,7 @@ async function misuraMateriale(idea) {
   const perTermine = [];
   for (const q of termini) {
     let n = null; // null = Commons non ha risposto: non vuol dire zero foto
-    for (let t = 0; t < 4 && n === null; t++) {
+    for (let t = 0; t < 6 && n === null; t++) {
       try {
         // solo fotografie e immagini vere (filetype:bitmap): loghi vettoriali, PDF e audio non contano
         const r = await apiCommons({ action: 'query', list: 'search', srsearch: `${q} filetype:bitmap`, srnamespace: '6', srlimit: '1', srinfo: 'totalhits' });
@@ -1025,12 +1025,13 @@ async function misuraMateriale(idea) {
         if (j?.query) n = j.query.searchinfo?.totalhits ?? (j.query.search || []).length;
         else console.log(`  Commons “${q}”: ${r.status} ${JSON.stringify(j?.error || {}).slice(0, 160)}`);
       } catch { /* si riprova */ }
-      if (n === null) await new Promise((ok) => setTimeout(ok, 2500 * (t + 1)));
+      if (n === null) await new Promise((ok) => setTimeout(ok, 5000 * (t + 1))); // Commons "too busy": si aspetta sempre di più
     }
     if (n !== null) perTermine.push({ q, n });
-    await new Promise((ok) => setTimeout(ok, 400)); // gentili con Commons
+    await new Promise((ok) => setTimeout(ok, 1500)); // gentili con Commons
   }
-  if (!perTermine.length) return { ok: true, incerto: true, foto: 0, video: 0, coperti: 0, nota: 'Materiale non verificabile ora (Commons non risponde)', debole: [] };
+  // un giudizio vale solo se ha misurato almeno 4 argomenti: con meno (Commons occupato, termini mancanti) non si scarta niente
+  if (perTermine.length < Math.min(4, termini.length) || termini.length < 4) return { ok: true, incerto: true, foto: 0, video: 0, coperti: 0, nota: `Materiale non verificabile ora (misurati ${perTermine.length} argomenti su ${termini.length})`, debole: [] };
   let video = 0;
   if (process.env.PIXABAY_API_KEY) {
     for (const q of (Array.isArray(idea.cerca_video) ? idea.cerca_video : [base]).slice(0, 2)) {
@@ -1483,7 +1484,8 @@ async function verificaIdee() {
   for (const x of idee || []) {
     let cerca = [];
     try {
-      const r = estraiJSON(await chiedi({ model: MODELLI.rapido, max_tokens: 300, content: `Storia per un documentario: “${x.titolo}”. ${x.descrizione || ''}\nScrivi 6 termini di ricerca precisi per Wikimedia Commons, come li scriverebbe un archivista: il marchio, il fondatore o protagonista, il prodotto più famoso, la sede o fabbrica, una pubblicità o un oggetto d'epoca, l'evento chiave. Rispondi SOLO con \`\`\`json ["...", "..."]` }));
+      const domanda = (modello) => chiedi({ model: modello, max_tokens: 300, content: `Storia per un documentario: “${x.titolo}”. ${x.descrizione || ''}\nScrivi 6 termini di ricerca precisi per Wikimedia Commons, come li scriverebbe un archivista: il marchio, il fondatore o protagonista, il prodotto più famoso, la sede o fabbrica, una pubblicità o un oggetto d'epoca, l'evento chiave. Rispondi SOLO con \`\`\`json ["...", "..."]` });
+      let r; try { r = estraiJSON(await domanda(MODELLI.rapido)); } catch { r = estraiJSON(await domanda(MODELLI.lavora)); } // se il rapido non risponde, il migliore
       if (Array.isArray(r)) cerca = r.map(String).slice(0, 6);
     } catch (e) { console.log('Termini non disponibili:', e.message); }
     const m = await misuraMateriale({ ...x, cerca });
