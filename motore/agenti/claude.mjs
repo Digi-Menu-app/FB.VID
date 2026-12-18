@@ -90,6 +90,13 @@ export async function chiedi({ model = MODELLI.lavora, system, content, tools, m
       messages.push({ role: 'user', content: 'Continua esattamente da dove ti sei interrotto, senza ripetere niente e senza commenti.' });
       continue;
     }
+    if (!accumulato.trim()) {
+      // risposta vuota (rifiuto del modello o solo blocchi non di testo): si dice perché e, se era il modello di punta, si riprova una volta con l'altro
+      const tipi = j.content.map((b) => b.type).join(',') || 'nessuno';
+      console.log(`  Claude: risposta senza testo (stop: ${j.stop_reason}, blocchi: ${tipi}, token out: ${j.usage?.output_tokens})`);
+      if (model === MODELLI.ragiona) return chiedi({ model: MODELLI.lavora, system, content, tools, max_tokens: Math.min(max_tokens, 64000) });
+      throw new Error(`Claude ha risposto senza testo (stop: ${j.stop_reason}, blocchi: ${tipi})`);
+    }
     return accumulato;
   }
   throw new Error('Claude non ha concluso la risposta');
