@@ -95,7 +95,22 @@ export const Documentario: React.FC<{ video: Video }> = ({ video }) => {
           </Sequence>
         );
       })}
+      {video.gancio && <Gancio testo={video.gancio} />}
       <Pellicola />
+    </AbsoluteFill>
+  );
+};
+
+// Short/Reel: il gancio resta fisso in alto (come nei reel), così chi scorre capisce subito di cosa si parla
+const Gancio: React.FC<{ testo: string }> = ({ testo }) => {
+  const lungo = testo.length > 70;
+  return (
+    <AbsoluteFill style={{ pointerEvents: "none" }}>
+      <div style={{ position: "absolute", top: 0, left: 0, right: 0, height: 720, background: "linear-gradient(180deg, rgba(0,0,0,0.78) 0%, rgba(0,0,0,0.55) 55%, rgba(0,0,0,0) 100%)" }} />
+      <div style={{ position: "absolute", top: 190, left: 70, right: 70, textAlign: "center" }}>
+          <div style={{ display: "inline-block", width: 90, height: 4, background: TEMA.accento, marginBottom: 26, boxShadow: `0 0 14px ${TEMA.accento}` }} />
+          <div style={{ fontFamily: TEMA.fontTitolo, fontWeight: 900, fontSize: lungo ? 66 : 78, lineHeight: 1.12, color: TEMA.testo, textShadow: "0 6px 28px rgba(0,0,0,0.85)" }}>{testo}</div>
+      </div>
     </AbsoluteFill>
   );
 };

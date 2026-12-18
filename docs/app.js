@@ -1,5 +1,5 @@
-import { Sala } from './sala.js?v=17';
-import { vistaOutput, DEMO } from './banco.js?v=17';
+import { Sala } from './sala.js?v=18';
+import { vistaOutput, DEMO } from './banco.js?v=18';
 
 // Chiave pubblicabile: fatta per stare nel browser. I dati sono protetti dalle regole RLS del database.
 const URL_SB = 'https://pwtevmagvvasteqtdpce.supabase.co';
@@ -867,25 +867,43 @@ function schedaScena(v, i) {
 // =====================================================================
 // ARCHIVIO: tutti i video finiti, da guardare subito
 // =====================================================================
-const FILTRI_ARCH = [['guardare', 'Da guardare', ['approvazione_finale']], ['pronti', 'Pronti', ['pronto']], ['pubblicati', 'Pubblicati', ['pubblicato']], ['scartati', 'Scartati', ['scartato']], ['tutti', 'Tutti', null]];
+const FILTRI_ARCH = [['guardare', 'Da guardare', ['approvazione_finale']], ['pronti', 'Pronti', ['pronto']], ['pubblicati', 'Pubblicati', ['pubblicato']], ['scartati', 'Scartati', ['scartato']], ['tutti', 'Tutti', null], ['short', 'Short e Reel', 'short']];
 function videoDi(v) {
   const o = conUrl(v.output) || {}; const mt = conUrl(S.lavori.find((x) => x.video_id === v.id && x.agente === 'montatore')?.output) || {};
   return { src: o['Anteprima per telefono'] || mt.video, hd: o['Video completo HD (per YouTube)'] || o['Video completo'] || mt.download, poster: mt.fotogrammi?.[Math.min(2, (mt.fotogrammi?.length || 1) - 1)] || mt.poster, durata: mt.durata };
 }
+// tutti gli Short/Reel montati, da tutti i video
+const tuttiShort = () => S.video.flatMap((v) => (conUrl(v.metadati?.shorts) || []).map((x) => ({ ...x, video_id: v.id, titolo: v.titolo })));
+function paginaShort() {
+  const lista = tuttiShort();
+  $('#arch-contenuto').innerHTML = `<div class="arch-griglia short-griglia">${lista.map((x, i) => `
+      <button class="arch-video" data-sh="${i}">
+        <div class="arch-cop short-cop">${x.poster ? `<img src="${esc(x.poster)}" alt="" loading="lazy">` : '<div class="b-ph"></div>'}<i>${I.archivio}</i>${x.durata ? `<em>${esc(x.durata)}</em>` : ''}</div>
+        <b>${esc(x.gancio || 'Short ' + x.n)}</b><div class="arch-sotto"><span class="arch-auto">${esc(x.titolo)}</span></div>
+      </button>`).join('') || '<div class="vuoto">Nessuno Short ancora: quando gli agenti ne montano uno arriva qui.</div>'}</div>`;
+  $$('[data-sh]').forEach((b) => (b.onclick = () => guardaShort(lista[+b.dataset.sh])));
+}
+function guardaShort(x) {
+  modale(`<div class="sezione">Short / Reel · ${esc(x.durata || '')}</div>
+    <h2 class="serif" style="margin-bottom:6px">${esc(x.gancio || 'Short ' + x.n)}</h2><p class="nota-costo" style="margin-bottom:12px">da “${esc(x.titolo)}”</p>
+    ${x.video ? `<video class="arch-player short-player" src="${esc(x.video)}" ${x.poster ? `poster="${esc(x.poster)}"` : ''} controls playsinline autoplay></video>` : ''}
+    ${x.hd ? `<a class="btn sm" href="${esc(x.hd)}" target="_blank" rel="noopener" style="margin-top:10px">${I.installa} Scarica HD per Reel e Shorts</a>` : ''}`, () => {});
+}
 function paginaArchivio() {
   S.filtroArch = S.filtroArch || 'guardare';
   const finiti = S.video.filter((v) => ['approvazione_finale', 'pronto', 'pubblicato', 'scartato'].includes(v.fase) && (v.output && Object.keys(v.output).length));
-  const conta = (f) => finiti.filter((v) => !f || f.includes(v.fase)).length;
+  const conta = (f) => (f === 'short' ? tuttiShort().length : finiti.filter((v) => !f || f.includes(v.fase)).length);
   const filtro = FILTRI_ARCH.find((x) => x[0] === S.filtroArch);
-  const lista = finiti.filter((v) => !filtro[2] || filtro[2].includes(v.fase));
+  const lista = filtro[2] === 'short' ? [] : finiti.filter((v) => !filtro[2] || filtro[2].includes(v.fase));
   $('#pagina').innerHTML = `
     <div class="testa-pag"><div><h1 class="serif">Archivio</h1><p>Tutti i video montati. Tocca per guardarlo e decidere.</p></div></div>
     <div class="arch-filtri">${FILTRI_ARCH.map(([k, n, f]) => `<button data-f="${k}" class="${k === S.filtroArch ? 'on' : ''}">${n}<b>${conta(f)}</b></button>`).join('')}</div>
-    <div class="arch-griglia">${lista.map((v) => { const x = videoDi(v); return `
+    <div id="arch-contenuto"><div class="arch-griglia">${lista.map((v) => { const x = videoDi(v); return `
       <button class="arch-video" data-v="${v.id}">
         <div class="arch-cop">${x.poster ? `<img src="${esc(x.poster)}" alt="" loading="lazy">` : '<div class="b-ph"></div>'}<i>${I.archivio}</i>${x.durata ? `<em>${esc(x.durata)}</em>` : ''}</div>
         <b>${esc(v.titolo)}</b><div class="arch-sotto">${chipFase(v.fase)}${v.automatico ? '<span class="arch-auto">redazione</span>' : ''}</div>
-      </button>`; }).join('') || `<div class="vuoto">${S.filtroArch === 'guardare' ? 'Nessun video da guardare: quando gli agenti ne finiscono uno arriva qui.' : 'Nessun video in questa sezione.'}</div>`}</div>`;
+      </button>`; }).join('') || `<div class="vuoto">${S.filtroArch === 'guardare' ? 'Nessun video da guardare: quando gli agenti ne finiscono uno arriva qui.' : 'Nessun video in questa sezione.'}</div>`}</div></div>`;
+  if (filtro[2] === 'short') paginaShort();
   $$('[data-f]').forEach((b) => (b.onclick = () => { vibra(); S.filtroArch = b.dataset.f; paginaArchivio(); }));
   $$('[data-v]', $('#pagina')).forEach((b) => (b.onclick = () => guardaVideo(b.dataset.v)));
 }
@@ -902,9 +920,10 @@ function guardaVideo(id) {
     <h2 class="serif" style="margin-bottom:12px">${esc(v.titolo)}</h2>
     ${x.src ? `<video class="arch-player" src="${esc(x.src)}" ${x.poster ? `poster="${esc(x.poster)}"` : ''} controls playsinline autoplay></video>` : '<div class="nota-costo">Anteprima non disponibile</div>'}
     ${x.hd ? `<a class="btn sm" href="${esc(x.hd)}" target="_blank" rel="noopener" style="margin-top:10px">${I.installa} Scarica HD per YouTube</a>` : ''}
+    ${(() => { const sh = conUrl(v.metadati?.shorts) || []; if (v.metadati?.shorts_stato === 'in_corso') return '<div class="nota-costo" style="margin-top:14px">Short e Reel in montaggio…</div>'; return sh.length ? `<div class="sezione" style="margin-top:16px">Short e Reel</div><div class="short-fila">${sh.map((x, i) => `<button class="short-mini" data-shv="${i}">${x.poster ? `<img src="${esc(x.poster)}" alt="">` : ''}<span>${esc(x.durata || '')}</span></button>`).join('')}</div>` : ''; })()}
     ${v.metadati?.titoli_proposti?.length ? `<div class="sezione" style="margin-top:16px">Titoli proposti</div><ul class="arch-titoli">${v.metadati.titoli_proposti.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
     <div class="azioni">${az}<button class="btn ghost" data-a="scheda">Scheda completa</button></div>`,
-  (m, chiudi) => $$('[data-a]', m).forEach((b) => (b.onclick = async () => {
+  (m, chiudi) => { $$('[data-shv]', m).forEach((b) => (b.onclick = () => { const x = (conUrl(v.metadati?.shorts) || [])[+b.dataset.shv]; chiudi(); guardaShort({ ...x, titolo: v.titolo }); })); $$('[data-a]', m).forEach((b) => (b.onclick = async () => {
     const a = b.dataset.a;
     if (a === 'scheda') { chiudi(); return apriVideo(v.id); }
     if (a === 'correggi') { await sb.from('fv_video').update({ fase: 'approvazione_storyboard' }).eq('id', v.id); chiudi(); await caricaTutto(); return apriVideo(v.id); }
@@ -912,7 +931,7 @@ function guardaVideo(id) {
     await sb.from('fv_video').update({ fase: a, errore: null }).eq('id', v.id);
     vibra(); chiudi(); toast({ pronto: 'Approvato: è tra i pronti', pubblicato: 'Segnato come pubblicato', scartato: 'Scartato', approvazione_finale: 'Rimesso da guardare' }[a] || 'Fatto');
     await caricaTutto(); if (S.pagina === 'archivio') paginaArchivio();
-  })));
+  })); });
 }
 
 // =====================================================================

@@ -1091,6 +1091,66 @@ async function main() {
   }
 }
 
+// ---------- SHORT E REEL: dai momenti scelti dal Regista, video verticali 1080x1920 con il gancio fisso in alto ----------
+// Usa voce, foto e grafiche già pronte del video lungo: nessun costo API, solo tempo di montaggio.
+async function creaShort(id) {
+  VID = id;
+  const { data: v } = await sb.from('fv_video').select('*').eq('id', VID).single();
+  if (!v?.piano?.length || !v.short?.length) throw new Error('Mancano lo storyboard o i momenti per gli Short');
+  await sb.from('fv_video').update({ metadati: { ...(v.metadati || {}), shorts_stato: 'in_corso' } }).eq('id', VID);
+  await log('montatore', `Creo ${v.short.length} Short/Reel verticali da “${v.titolo}”`);
+  await caricaMateriali();
+  const serveUrl = await bundle({ entryPoint: path.join(MOTORE, 'src/index.ts') });
+  mkdirSync(OUT, { recursive: true });
+  const fatti = [], files = [];
+  for (const [k, sh] of v.short.entries()) {
+    const n = k + 1, da = Math.max(1, Number(sh.da_scena) || 1), a = Math.min(v.piano.length, Number(sh.a_scena) || da);
+    const scene = structuredClone(v.piano.slice(da - 1, a)).filter((s) => !['capitolo', 'intro'].includes(s.tipo));
+    if (!scene.length) continue;
+    for (const s of scene) {
+      delete s.didascalia; // in alto c'è il gancio: la didascalia ci finirebbe sotto
+      // video montati prima delle nuove regole: i cartelli senza senso diventano la frase del narratore
+      if (s.tipo === 'citazione' && !s.virgolette && !sensato(s.testo)) {
+        const narr = String(s.voce || '').split(/(?<=[.!?])\s+/)[0].split(/\s+/).slice(0, 10).join(' ').replace(/[,;:]$/, '');
+        s.testo = testoSchermo(narr || s.testo);
+      }
+    }
+    sfondiContesto(scene);
+    const video = { titolo: v.titolo, formato: 'verticale', gancio: testoSchermo(sh.gancio), scene, musiche: scegliMusiche(scene, 30) };
+    const comp = await selectComposition({ serveUrl, id: 'Short', inputProps: { video } });
+    const hd = path.join(OUT, `short-${n}.mp4`), tel = path.join(OUT, `short-${n}-telefono.mp4`), img = path.join(OUT, `short-${n}.jpg`);
+    let ultimo = 0;
+    await renderMedia({
+      composition: comp, serveUrl, inputProps: { video }, codec: 'h264', crf: 20, outputLocation: hd,
+      onProgress: ({ progress }) => { const p = Math.round(progress * 100); if (p - ultimo >= 34) { ultimo = p; log('montatore', `Short ${n}: ${p}%`); } },
+    });
+    ffmpeg('-i', hd, '-vf', 'scale=720:-2', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '27', '-c:a', 'aac', '-b:a', '96k', '-movflags', '+faststart', tel);
+    ffmpeg('-ss', '2', '-i', hd, '-frames:v', '1', '-vf', 'scale=360:-2', '-q:v', '4', img);
+    const secondi = comp.durationInFrames / comp.fps;
+    fatti.push({ n, gancio: video.gancio, durata: minuti(secondi), video: await carica(`short/short-${n}.mp4`, tel, 'video/mp4'), poster: await carica(`short/short-${n}.jpg`, img, 'image/jpeg') });
+    files.push(hd);
+    await log('montatore', `Short ${n} pronto: ${minuti(secondi)}`, 'ok');
+  }
+  if (process.env.GH_TOKEN && process.env.GITHUB_REPOSITORY && files.length) {
+    const tag = `short-${VID.slice(0, 8)}-${Date.now().toString(36)}`;
+    execFileSync('gh', ['release', 'create', tag, ...files, '--title', `Short · ${v.titolo}`, '--notes', `Short e Reel verticali di ${VID}`, '--prerelease'], { stdio: 'inherit' });
+    fatti.forEach((x) => { x.hd = `https://github.com/${process.env.GITHUB_REPOSITORY}/releases/download/${tag}/short-${x.n}.mp4`; });
+  }
+  const { data: cur } = await sb.from('fv_video').select('metadati').eq('id', VID).single();
+  await sb.from('fv_video').update({ metadati: { ...(cur?.metadati || {}), shorts: fatti, shorts_stato: 'fatto' } }).eq('id', VID);
+  await notifica('Short pronti 📱', `${fatti.length} Short/Reel di “${v.titolo}”: li trovi nell'Archivio`, 'archivio');
+}
+async function lavoroShort() {
+  try { await creaShort(ARG1); }
+  catch (e) {
+    console.error(e);
+    await log('montatore', `Short non riusciti: ${String(e.message || e).slice(0, 300)}`, 'errore');
+    const { data: cur } = await sb.from('fv_video').select('metadati').eq('id', ARG1).single();
+    await sb.from('fv_video').update({ metadati: { ...(cur?.metadati || {}), shorts_stato: 'errore' } }).eq('id', ARG1);
+    process.exitCode = 1;
+  }
+}
+
 const [, , MODO, ARG1, ARG2] = process.argv;
 async function lavoroPezzi() {
   VID = readFileSync(path.join(PROGETTO, 'video-id.txt'), 'utf8').trim();
@@ -1116,4 +1176,5 @@ async function lineaMontaggio() {
 }
 if (MODO === 'pezzo' || MODO === 'unisci') lavoroPezzi().then(() => MODO === 'unisci' && avvia('produzione.yml'));
 else if (MODO === 'prepara') lineaMontaggio();
+else if (MODO === 'short') lavoroShort();
 else main().then(async () => { if (ancora) { const ok = await avvia('produzione.yml'); console.log(ok ? 'Prossimo giro avviato' : 'Prossimo giro: aspetto il giro programmato'); } });

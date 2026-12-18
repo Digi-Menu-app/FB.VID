@@ -54,5 +54,6 @@ export type Video = {
   formato?: "orizzontale" | "verticale";
   musica?: string;
   musiche?: { src: string; da: number; a: number }[]; // una traccia per atto, in secondi
+  gancio?: string; // Short/Reel: frase gancio fissa in alto per tutta la durata
   scene: Scena[];
 };
