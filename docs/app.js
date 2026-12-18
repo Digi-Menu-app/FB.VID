@@ -1208,10 +1208,13 @@ const ETICHETTE = { canale: 'Canale', formato: 'Formato dei video', voce: 'Voce 
 // Notifiche push: il telefono si iscrive con la chiave pubblica generata dal server degli agenti
 async function attivaNotifiche() {
   try {
+    if (typeof Notification === 'undefined' || !('PushManager' in window)) return toast('Su iPhone le notifiche funzionano solo dall\'app installata: apri FB.VID dall\'icona sulla schermata Home');
+    // il permesso va chiesto SUBITO, dentro il tocco: su iPhone, se prima si aspetta il server, il sistema rifiuta la richiesta
+    const permesso = await Notification.requestPermission();
+    if (permesso !== 'granted') return toast(permesso === 'denied' ? 'Notifiche bloccate: Impostazioni del telefono → Notifiche → FB.VID → Consenti' : 'Permesso non dato: riprova');
     const { data: imp } = await sb.from('fv_impostazioni').select('valore').eq('chiave', 'notifiche').maybeSingle();
     const chiave = imp?.valore?.public_key;
     if (!chiave) return toast('Le notifiche saranno pronte dopo il prossimo giro degli agenti (entro un\'ora)');
-    if (await Notification.requestPermission() !== 'granted') return toast('Permesso negato: attivalo dalle impostazioni del telefono');
     const reg = await navigator.serviceWorker.ready;
     const b64 = (x) => { const p = '='.repeat((4 - (x.length % 4)) % 4); const r = atob((x + p).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from([...r].map((c) => c.charCodeAt(0))); };
     const abb = (await reg.pushManager.getSubscription()) || (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(chiave) }));
