@@ -449,17 +449,29 @@ function conUrl(o) {
   const json = JSON.stringify(o), RE = /sb:\/\/anteprime\/([^"\\]+)/g;
   const valido = (p) => { const x = urlFirmati.get(p); return x && x.scade > Date.now() + 10 * 60 * 1000; };
   const mancanti = [...new Set([...json.matchAll(RE)].map((m) => m[1]))].filter((p) => !valido(p) && !urlInArrivo.has(p));
-  if (mancanti.length && sb.storage) {
-    mancanti.forEach((p) => urlInArrivo.add(p));
-    sb.storage.from('anteprime').createSignedUrls(mancanti, DURATA_LINK).then(({ data }) => {
-      (data || []).forEach((d) => { if (d.signedUrl) urlFirmati.set(d.path, { url: d.signedUrl, scade: Date.now() + DURATA_LINK * 1000 }); });
-    }).catch(() => {}).finally(() => {
-      mancanti.forEach((p) => urlInArrivo.delete(p)); // se è andata male si riprova al prossimo disegno
-      disegnaBanco(true);
-      const c = $('.cassetto'); if (c) apriVideo(c.dataset.id);
-    });
-  }
+  if (mancanti.length && sb.storage) { mancanti.forEach((p) => { urlInArrivo.add(p); daFirmare.add(p); }); firmaPresto(); }
   return JSON.parse(json.replace(RE, (_, p) => urlFirmati.get(p)?.url || ''));
+}
+// tutte le richieste di link dello stesso momento partono insieme (una sola chiamata) e alla fine si ridisegna UNA volta:
+// prima partiva una chiamata per ogni scena dello storyboard e la scheda si ridisegnava 150 volte, bloccando il telefono
+const daFirmare = new Set(); let firmaT = null;
+function firmaPresto() {
+  clearTimeout(firmaT);
+  firmaT = setTimeout(async () => {
+    const lista = [...daFirmare]; daFirmare.clear();
+    let nuovi = 0;
+    for (let k = 0; k < lista.length; k += 200) {
+      const pezzo = lista.slice(k, k + 200);
+      try {
+        const { data } = await sb.storage.from('anteprime').createSignedUrls(pezzo, DURATA_LINK);
+        (data || []).forEach((d) => { if (d.signedUrl) { urlFirmati.set(d.path, { url: d.signedUrl, scade: Date.now() + DURATA_LINK * 1000 }); nuovi++; } });
+      } catch { /* si riprova al prossimo disegno */ }
+      pezzo.forEach((p) => urlInArrivo.delete(p));
+    }
+    if (!nuovi) return; // niente di nuovo: nessun ridisegno (evita i giri a vuoto)
+    disegnaBanco(true);
+    const c = $('.cassetto'); if (c) apriVideo(c.dataset.id);
+  }, 60);
 }
 
 // un video che stai guardando (o a schermo intero) non si tocca: il ridisegno aspetta che lo metti in pausa
