@@ -749,6 +749,22 @@ async function pianifica() {
   const R = { attiva: true, magazzino: 3, budget_mese_usd: 20, idee_minime: 5, ...(red?.valore || {}) };
   if (!R.attiva) { console.log('Redazione automatica in pausa.'); return; }
   const { data: canali } = await sb.from('fv_canali').select('*').eq('stato', 'attivo').order('ordine');
+  // video fermi per i crediti ElevenLabs: se i crediti sono tornati, ripartono da soli dalla voce
+  const { data: fermi } = await sb.from('fv_video').select('id, titolo, metadati').eq('fase', 'errore').eq('automatico', true);
+  const perCrediti = (fermi || []).filter((x) => x.metadati?.crediti);
+  if (perCrediti.length && process.env.ELEVENLABS_API_KEY) {
+    try {
+      const r = await fetch('https://api.elevenlabs.io/v1/user/subscription', { headers: { 'xi-api-key': process.env.ELEVENLABS_API_KEY } });
+      const j = r.ok ? await r.json() : null;
+      const restanti = j ? (j.character_limit ?? 0) - (j.character_count ?? 0) : 0;
+      if (restanti > 3000) {
+        const x = perCrediti[0];
+        await sb.from('fv_video').update({ fase: 'voce', errore: null, metadati: { ...(x.metadati || {}), crediti: false } }).eq('id', x.id);
+        await sb.from('fv_registro').insert({ video_id: x.id, agente: 'cervello', livello: 'ok', messaggio: `Crediti ElevenLabs disponibili (${restanti} caratteri): riprendo dalla voce` });
+        return true;
+      }
+    } catch { /* si riprova al prossimo giro */ }
+  }
   for (const c of canali || []) {
     CANALE = c;
     // le idee seguono il destino del loro video
@@ -944,7 +960,7 @@ async function main() {
     await agente(chi, { stato: 'errore', errore: String(e.message || e).slice(0, 400) });
     await log(chi, `${e.budget ? '' : 'Errore: '}${String(e.message || e).slice(0, 300)}`, 'errore');
     const { data: cur } = await sb.from('fv_video').select('metadati').eq('id', VID).single();
-    await fase('errore', { errore: `${chi}: ${String(e.message || e).slice(0, 300)}`, metadati: { ...(cur?.metadati || {}), ripresa: e.crediti ? 'voce' : ripresa, budget: !!e.budget } });
+    await fase('errore', { errore: `${chi}: ${String(e.message || e).slice(0, 300)}`, metadati: { ...(cur?.metadati || {}), ripresa: e.crediti ? 'voce' : ripresa, budget: !!e.budget, crediti: !!e.crediti } });
     await notifica(e.crediti ? 'Crediti ElevenLabs finiti' : e.budget ? 'Budget del video superato' : 'Un agente si è fermato', `“${v.titolo}”: ${String(e.message || e).slice(0, 120)}`);
     process.exitCode = 1;
   } finally {

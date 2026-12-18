@@ -32,8 +32,8 @@ jobs:
             -H "apikey: $SUPABASE_SERVICE_KEY" -H "Authorization: Bearer $SUPABASE_SERVICE_KEY" | grep -o '"id"' | wc -l)
           echo "Produzioni in attesa: $n"
           echo "n=$n" >> "$GITHUB_OUTPUT"
-          # senza lavoro in corso, una volta all'ora (e quando lo lanci a mano) il Cervello pianifica: scout o nuova produzione
-          if [ "$n" != "0" ] || [ "$(date +%M)" -lt 10 ] || [ "${{ github.event_name }}" = "workflow_dispatch" ]; then echo "vai=1" >> "$GITHUB_OUTPUT"; else echo "vai=0" >> "$GITHUB_OUTPUT"; fi
+                    # il Cervello gira sempre: se non c'è lavoro in corso decide se cercare storie, partire con una nuova o riprendere quelle ferme
+          echo "vai=1" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-node@v4
         if: steps.lavoro.outputs.vai == '1'
