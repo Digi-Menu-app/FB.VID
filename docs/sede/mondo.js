@@ -4,6 +4,7 @@ import * as T from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
 const BASE = new URL('./m/', import.meta.url).href;
@@ -19,6 +20,12 @@ export const REPARTI = [
   { id: 'direzione', n: 'DIREZIONE', titolo: 'Direzione', desc: 'Il Supervisore controlla la catena, lo Scout cerca le storie', x: -12, z: 13, col: '#8b5cf6', agenti: ['supervisore', 'scout'], lato: true },
 ];
 const SCRIVANIE = [[-2.6, -1.4], [2.6, -1.4], [-2.6, 1.6], [2.6, 1.6]];
+// persone (Mixamo) e mosse: chi è chi nella Sede
+const PERSONE = ['Ch12', 'Ch41', 'Ch06', 'Ch28', 'Remy', 'Ch32', 'Ch46', 'Ch07'];
+const PERSONA_DI = { ricercatore: 'Ch12', sceneggiatore: 'Ch41', regista: 'Ch06', archivista: 'Ch28', photo_editor: 'Remy', voce: 'Ch32', montatore: 'Ch28', controllo: 'Ch12', grafico: 'Ch46', supervisore: 'Ch07', scout: 'Ch41' };
+const MOSSE = ['Walking', 'Running', 'Typing', 'Sitting_Idle', 'Sitting_Talking', 'Stand_To_Sit', 'Sit_To_Stand', 'Talking', 'Talking_1', 'Talking_2', 'Talking_3', 'Drinking', 'Waving'];
+const SEDUTA = 0.95; // dove sta il bacino di chi è seduto, rispetto al centro della scrivania
+const SPOSTO = 0.25; // quanto ci si sposta sedendosi o alzandosi
 // rete dei corridoi (punti a terra) e collegamenti
 const NODI = { A: [-12, -4.4], B: [-6.2, -4.4], C: [-3.4, -4.4], D: [0, -4.4], E: [5.6, -4.4], F: [12, -4.4], G: [-6.2, 4], H: [-6.2, 13], I: [-3.6, 3.5], P: [3.6, 3.5], J: [5.6, 8.6], K: [12, 8.6], L: [5.6, 11], N: [11, 14] };
 const ARCHI = ['AB', 'BC', 'CD', 'DE', 'EF', 'BG', 'GH', 'CI', 'DP', 'EP', 'EJ', 'JK', 'JL', 'LN', 'KN'];
@@ -66,9 +73,37 @@ export class Mondo {
     this._ambiente(); this._reparti(); this._arredi(); this._cervello();
     const gl = new GLTFLoader();
     // prima solo le persone (servono subito); divano, poltrone e piante arrivano dopo, con la Sede già aperta
+    gl.setMeshoptDecoder(MeshoptDecoder);
     this.onCarica(0.1, 'Arrivano gli agenti…');
-    this.modello = await gl.loadAsync(BASE + 'Persona.glb', (e) => e.total && this.onCarica(0.1 + 0.8 * (e.loaded / e.total), 'Arrivano gli agenti…'));
-    this.onCarica(0.95, 'Accendo le luci…');
+    let fatti = 0; const tot = PERSONE.length + MOSSE.length; const uno = (x) => { fatti++; this.onCarica(0.1 + 0.85 * (fatti / tot), fatti < PERSONE.length ? 'Arrivano gli agenti…' : 'Si scaldano…'); return x; };
+    const [scene, mosse] = await Promise.all([
+      Promise.all(PERSONE.map((n) => gl.loadAsync(BASE + 'persone/' + n + '.glb').then(uno).catch(() => null))),
+      Promise.all(MOSSE.map((n) => gl.loadAsync(BASE + 'mosse/' + n + '.glb').then(uno).catch(() => null))),
+    ]);
+    const base = {}; MOSSE.forEach((n, i) => { const c = mosse[i]?.animations?.[0]; if (c) { c.tracks.forEach((t) => (t.name = t.name.replace(/^mixamorig\d*:?/, ''))); base[n] = c; } });
+    const rif = base.Talking?.tracks.find((t) => t.name === 'Hips.position')?.values[1] || 0.94;
+    this.persone = {};
+    PERSONE.forEach((n, i) => {
+      const g = scene[i]; if (!g) return; const sc = g.scene; const ossa = new Set(); let hips = null, cima = null, testa = null;
+      sc.traverse((x) => { if (x.isBone) { x.name = x.name.replace(/^mixamorig\d*:?/, ''); ossa.add(x.name); if (x.name === 'Hips') hips = x; if (x.name === 'HeadTop_End') cima = x; if (x.name === 'Head') testa = x; } });
+      sc.updateMatrixWorld(true); const h = (cima || testa).getWorldPosition(new T.Vector3()).y * (cima ? 1 : 1.08);
+      const scala = h < 1.3 || h > 2.1 ? 1.72 / h : 1; const f = (hips?.position.y || rif) / rif;
+      const clips = {};
+      for (const [m, c0] of Object.entries(base)) {
+        const c = c0.clone(); c.tracks = c.tracks.filter((t) => ossa.has(t.name.split('.')[0]));
+        const pos = c.tracks.find((t) => t.name === 'Hips.position');
+        if (pos) {
+          const v = pos.values; const zf = /Stand_To_Sit|Sit_To_Stand/.test(m) ? SPOSTO / Math.max(0.1, Math.abs(m === 'Stand_To_Sit' ? v[v.length - 1] : v[v.length - 1] - v[2]) * f * scala) : 1;
+          const z0 = m === 'Sit_To_Stand' ? v[2] : 0;
+          for (let k = 0; k < v.length; k += 3) { v[k] *= f; v[k + 1] *= f; v[k + 2] = (z0 + (v[k + 2] - z0) * zf) * f; }
+          if (/Walking|Running|Talking|Drinking|Waving|Typing|Sitting/.test(m)) for (let k = 0; k < v.length; k += 3) { v[k] = v[0]; v[k + 2] = v[2]; } // sul posto: niente scivolate
+        }
+        clips[m] = c;
+      }
+      this.persone[n] = { scena: sc, scala, clips };
+    });
+    if (!Object.keys(this.persone).length) throw new Error('personaggi non caricati');
+    this.onCarica(0.97, 'Accendo le luci…');
     const metti = (g, x, z, s, ry = 0) => { const o = SkeletonUtils.clone(g.scene); o.position.set(x, 0, z); o.scale.setScalar(s); o.rotation.y = ry; o.traverse((m) => { if (m.isMesh) m.castShadow = m.receiveShadow = true; }); S.add(o); return o; };
     setTimeout(async () => {
       try {
@@ -166,9 +201,9 @@ export class Mondo {
         const mon = this.box3(1.2, 0.7, 0.04, nero, 0, 1.25, -0.38, d);
         const tex = this._schermo(r.col, ['redazione', 'direzione'].includes(r.id) ? 'testo' : 'grafici');
         const scr = new T.Mesh(new T.PlaneGeometry(1.14, 0.64), new T.MeshBasicMaterial({ map: tex, color: '#9aa3b2' })); scr.position.set(0, 1.25, -0.357); d.add(scr);
-        this.box3(0.06, 0.4, 0.06, nero, 0, 0.98, -0.4, d); this.box3(0.5, 0.02, 0.16, bianco, 0, 0.8, 0.05, d);
+        this.box3(0.06, 0.4, 0.06, nero, 0, 0.98, -0.4, d); this.box3(0.5, 0.02, 0.16, bianco, 0, 0.8, 0.3, d);
         const tazza = new T.Mesh(new T.CylinderGeometry(0.045, 0.04, 0.1, 16), this.mat({ color: ['#f8fafc', r.col, '#1f2937'][k % 3], roughness: 0.4 })); tazza.position.set(0.85, 0.84, 0.2); d.add(tazza);
-        const sedia = new T.Group(); sedia.position.set(0, 0, 0.78); d.add(sedia);
+        const sedia = new T.Group(); sedia.position.set(0, 0, SEDUTA - 0.02); d.add(sedia);
         this.box3(0.55, 0.08, 0.5, nero, 0, 0.5, 0, sedia); this.box3(0.55, 0.62, 0.06, nero, 0, 0.85, 0.24, sedia); this.box3(0.06, 0.45, 0.06, nero, 0, 0.25, 0, sedia);
         const stella = new T.Mesh(new T.CylinderGeometry(0.3, 0.3, 0.03, 5), nero); stella.position.y = 0.04; sedia.add(stella);
         r.scrivanie.push({ g: d, k, tex, scr, sedia, libera: true });
@@ -300,36 +335,65 @@ export class Mondo {
       const r = this.repartoDi(a.codice);
       let posto;
       if (r.posti?.length && !r.posti[0].preso) { posto = r.posti[0]; posto.preso = true; }
-      else { const s = r.scrivanie.find((x) => x.libera) || r.scrivanie.find((x) => !x.nascosta); s.libera = false; const [dx, dz] = SCRIVANIE[s.k]; posto = { locale: [dx, dz + 0.6], verso: Math.PI, scrivania: s }; }
-      // il modello guarda verso -z: lo giro dentro un contenitore, così "avanti" è +z per tutti
-      const corpo = SkeletonUtils.clone(this.modello.scene); corpo.rotation.y = Math.PI; corpo.traverse((m) => { if (m.isMesh) { m.castShadow = true; m.frustumCulled = false; } });
+      else { const s = r.scrivanie.find((x) => x.libera) || r.scrivanie.find((x) => !x.nascosta); s.libera = false; const [dx, dz] = SCRIVANIE[s.k]; posto = { locale: [dx, dz + SEDUTA], verso: Math.PI, scrivania: s }; }
+      // ogni agente è una persona diversa (Mixamo), con le sue mosse adattate al suo corpo
+      const chi = PERSONA_DI[a.codice] || PERSONE[this.agentiMap.size % PERSONE.length];
+      const P = this.persone[chi] || Object.values(this.persone)[0];
+      const corpo = SkeletonUtils.clone(P.scena); corpo.scale.setScalar(P.scala); corpo.traverse((m) => { if (m.isMesh) { m.castShadow = true; m.frustumCulled = false; } });
+      let testa = null; corpo.traverse((x) => { if (x.isBone && (x.name === 'Head' || (!testa && x.name === 'Neck'))) testa = x; });
       const o = new T.Group(); o.add(corpo);
-      const mx = new T.AnimationMixer(corpo); const clip = (n) => this.modello.animations.find((c) => c.name === n) || this.modello.animations[0];
-      const az = { Idle: mx.clipAction(clip('Idle')), Walk: mx.clipAction(clip('Walk')), Run: mx.clipAction(clip('Run')) };
-      az.Idle.play(); mx.setTime(Math.random() * 3);
-      // cartellina che porta quando consegna il lavoro
-      const cart = new T.Mesh(new T.BoxGeometry(0.32, 0.04, 0.24), new T.MeshStandardMaterial({ color: a.colore || '#f59e0b', emissive: a.colore || '#f59e0b', emissiveIntensity: 0.6 })); cart.position.set(0.18, 1.0, 0.25); cart.visible = false; o.add(cart);
+      const mx = new T.AnimationMixer(corpo);
+      const cart = new T.Mesh(new T.BoxGeometry(0.32, 0.04, 0.24), new T.MeshStandardMaterial({ color: a.colore || '#f59e0b', emissive: a.colore || '#f59e0b', emissiveIntensity: 0.6 })); cart.position.set(0.2, 0.95, 0.28); cart.visible = false; o.add(cart);
       const anello = new T.Mesh(new T.RingGeometry(0.42, 0.5, 48), new T.MeshBasicMaterial({ color: a.colore || '#38bdf8', transparent: true, opacity: 0, depthWrite: false })); anello.rotation.x = -Math.PI / 2; anello.position.y = 0.03; o.add(anello);
       const colpo = new T.Mesh(new T.CylinderGeometry(0.5, 0.5, 1.9, 8), new T.MeshBasicMaterial({ visible: false })); colpo.position.y = 0.95; colpo.userData = { tipo: 'agente', codice: a.codice }; o.add(colpo); this.colpi.unshift(colpo);
       const tag = document.createElement('button'); tag.className = 'tag-ag'; tag.style.setProperty('--c', a.colore || '#38bdf8');
       tag.innerHTML = `<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="8"/><circle cx="10" cy="10" r="8" class="v"/></svg><span class="tn">${esc(a.nome)}</span><span class="ts"></span>`;
       tag.onclick = (e) => { e.stopPropagation(); this.onTocca({ tipo: 'agente', codice: a.codice }); };
       const fum = document.createElement('div'); fum.className = 'fum-ag'; this.etichette.append(tag, fum);
-      const ag = { info: a, r, posto, o, mx, az, cart, anello, tag, fum, stato: 'in_attesa', progresso: 0, piano: [], attesa: caso(4, 20), dove: 'posto', att: 'Idle', vel: 1.45 };
-      const [px, pz] = this._mondo(r, posto.locale); o.position.set(px, 0, pz); o.rotation.y = posto.verso; this.S.add(o);
+      const ag = { info: a, r, posto, o, mx, P, testa, azioni: {}, cart, anello, tag, fum, stato: 'in_attesa', progresso: 0, piano: [], attesa: caso(6, 25), dove: 'posto', att: null, vel: 1.4, seduto: !posto.inPiedi };
+      mx.addEventListener('finished', (e) => { if (e.action === ag.unaVolta) { const f = ag.fineUnaVolta; ag.unaVolta = ag.fineUnaVolta = null; f?.(); } });
+      const [px, pz] = this._mondo(r, posto.locale); o.position.set(px, 0, pz); o.rotation.y = posto.verso; ag.verso = posto.verso; this.S.add(o);
       this.agentiMap.set(a.codice, ag); this.animati.push(mx);
+      this._fermo(ag, 0); mx.setTime(Math.random() * 4);
     }
     // chi non c'è più esce di scena
     for (const [c, ag] of this.agentiMap) if (!lista.some((a) => a.codice === c)) { this.S.remove(ag.o); ag.tag.remove(); ag.fum.remove(); if (ag.posto.scrivania) ag.posto.scrivania.libera = true; if (ag.posto.cabina) ag.posto.preso = false; this.agentiMap.delete(c); }
   }
 
-  _v3(ag) { const [x, z] = this._mondo(ag.r, ag.posto.locale); return (this._tmp ||= new T.Vector3()).set(x, 0, z); }
+  // ---------- il corpo: quale mossa fa adesso ----------
+  _mossa(ag, nome, { fade = 0.35, unaVolta = false, poi = null, vel = 1 } = {}) {
+    const clip = ag.P.clips[nome]; if (!clip) { poi?.(); return; }
+    const a = (ag.azioni[nome] ||= ag.mx.clipAction(clip));
+    const prima = ag.att ? ag.azioni[ag.att] : null;
+    if (ag.att === nome && !unaVolta) { a.timeScale = vel; return; }
+    a.reset(); a.timeScale = vel; a.setLoop(unaVolta ? T.LoopOnce : T.LoopRepeat); a.clampWhenFinished = unaVolta; a.enabled = true; a.setEffectiveWeight(1); a.play();
+    if (prima && prima !== a) { if (fade > 0) prima.crossFadeTo(a, fade, false); else prima.stop(); }
+    if (!unaVolta) a.time = Math.random() * clip.duration;
+    ag.att = nome;
+    if (unaVolta) { ag.unaVolta = a; ag.fineUnaVolta = poi; }
+  }
+  // cosa fa quando è fermo, secondo dove si trova e cosa deve fare
+  _fermo(ag, fade = 0.4) {
+    const lav = ag.stato === 'al_lavoro';
+    if (ag.dove === 'posto') {
+      if (ag.posto.inPiedi) return this._mossa(ag, sceglie(['Talking', 'Talking_1', 'Talking_3']), { fade, vel: lav ? 1 : 0.6 });
+      if (lav) return this._mossa(ag, 'Typing', { fade });
+      if (ag.stato === 'errore') return this._mossa(ag, 'Sitting_Idle', { fade, vel: 0.6 });
+      return this._mossa(ag, Math.random() < 0.3 ? 'Sitting_Talking' : 'Sitting_Idle', { fade });
+    }
+    if (ag.dove === 'svago') return this._mossa(ag, ag.nodo === 'N' ? 'Drinking' : sceglie(['Talking', 'Talking_1', 'Talking_2', 'Talking_3']), { fade });
+    return this._mossa(ag, sceglie(['Talking', 'Talking_1', 'Talking_2', 'Talking_3']), { fade });
+  }
+  _avanti(ag) { return new T.Vector3(Math.sin(ag.o.rotation.y), 0, Math.cos(ag.o.rotation.y)); }
+
   _mondo(r, [lx, lz]) { return [r.x + lx, r.z + lz]; }
   _porta(r) { return r.lato ? [5.8, 0] : [0, 4.6]; }
+  // punto davanti alla sedia dove ci si ferma prima di sedersi
+  _davanti(posto) { if (posto.inPiedi) return posto.locale; const [x, z] = posto.locale; return [x - Math.sin(posto.verso) * SPOSTO, z - Math.cos(posto.verso) * SPOSTO]; }
   // punti per andare dalla porta del reparto al posto (e al contrario)
   _dentro(r, posto) {
     if (posto.via) return [...posto.via, posto.locale];
-    const [, sz] = posto.locale; const p = [this._porta(r)]; if (r.lato) p.push([0, 0]); p.push([0, sz], posto.locale); return p;
+    const d = this._davanti(posto); const p = [this._porta(r)]; if (r.lato) p.push([0, 0]); p.push([0, d[1]], d); return p;
   }
   _strada(ag, meta) { // meta: { tipo:'posto' } | { tipo:'svago', s, punto } | { tipo:'visita', r, posto }
     const pts = []; const r0 = ag.r;
@@ -341,28 +405,47 @@ export class Mondo {
     const fine = meta.tipo === 'svago' ? meta.s.nodo : PORTA[(meta.r || r0).id];
     percorso(nodo, fine).slice(1).forEach((n) => pts.push(NODI[n]));
     if (meta.tipo === 'svago') pts.push(meta.punto);
-    else { const rr = meta.r || r0, po = meta.posto || ag.posto; const d = this._dentro(rr, po); (meta.tipo === 'visita' ? d.slice(1, -1).concat([[po.locale[0] + 0.9, po.locale[1] + 0.35]]) : d.slice(1)).forEach((p) => pts.push(this._mondo(rr, p))); }
+    else { const rr = meta.r || r0, po = meta.posto || ag.posto; const d = this._dentro(rr, po); (meta.tipo === 'visita' ? d.slice(1, -1).concat([this._accanto(po)]) : d.slice(1)).forEach((p) => pts.push(this._mondo(rr, p))); }
     return pts;
   }
+  _accanto(po) { const [x, z] = this._davanti(po); return po.inPiedi ? [x + 1.0, z + 0.6] : [x + (x > 0 ? -1.0 : 1.0), z + 0.25]; }
   _vai(ag, meta, poi) {
+    // seduto: prima si alza (con la sedia che resta lì), poi parte
+    if (ag.seduto && ag.dove === 'posto' && !ag.cammina) {
+      if (ag.alzandosi) { ag.dopo = () => this._vai(ag, meta, poi); return; }
+      ag.alzandosi = true; ag.sedendosi = false;
+      return this._mossa(ag, 'Sit_To_Stand', { fade: 0.25, unaVolta: true, poi: () => {
+        const f = this._avanti(ag); ag.o.position.addScaledVector(f, SPOSTO); ag.seduto = false; ag.alzandosi = false;
+        const d = ag.dopo; ag.dopo = null; ag.dove = 'posto'; ag.seduto = false; if (d) d(); else this._vai(ag, meta, poi);
+      } });
+    }
+    if (ag.sedendosi) { ag.dopo = () => this._vai(ag, meta, poi); return; }
     if (ag.cammina) { // cambio di programma a metà strada: riparte da dove si trova
       const p = ag.o.position; const r = REPARTI.find((x) => Math.abs(p.x - x.x) < 5.3 && Math.abs(p.z - x.z) < 4);
       if (r) { ag.dove = 'dentro'; ag.dentro = r; } else { ag.dove = 'nodo'; ag.nodo = Object.keys(NODI).sort((a, b) => Math.hypot(NODI[a][0] - p.x, NODI[a][1] - p.z) - Math.hypot(NODI[b][0] - p.x, NODI[b][1] - p.z))[0]; }
     }
     ag.piano = this._strada(ag, meta).map(([x, z]) => new T.Vector3(x, 0, z));
-    ag.meta = meta; ag.poi = poi; ag.cammina = true;
-    ag.vel = ag.fretta ? 2.6 : caso(1.3, 1.6);
-    this._animazione(ag, ag.fretta ? 'Run' : 'Walk');
-  }
-  _animazione(ag, n) {
-    if (ag.att === n) return; const da = ag.az[ag.att], a = ag.az[n];
-    a.reset().play(); a.timeScale = n === 'Walk' ? ag.vel / 1.45 : 1; da.crossFadeTo(a, 0.35, false); ag.att = n;
+    ag.meta = meta; ag.poi = poi; ag.cammina = true; ag.giro = null;
+    ag.vel = ag.fretta ? 3.0 : caso(1.25, 1.5);
+    this._mossa(ag, ag.fretta ? 'Running' : 'Walking', { fade: 0.3, vel: ag.fretta ? 1 : ag.vel / 1.35 });
   }
   _arrivato(ag) {
-    ag.cammina = false; this._animazione(ag, 'Idle'); const m = ag.meta;
-    if (m.tipo === 'posto') { ag.dove = 'posto'; ag.verso = ag.posto.verso; ag.fretta = false; }
-    else if (m.tipo === 'svago') { ag.dove = 'svago'; ag.nodo = m.s.nodo; ag.verso = Math.atan2(m.s.guarda[0] - m.punto[0], m.s.guarda[1] - m.punto[1]); }
-    else if (m.tipo === 'visita') { ag.dove = 'visita'; ag.visita = { r: m.r, posto: m.posto }; ag.verso = -Math.PI / 2; }
+    ag.cammina = false; const m = ag.meta;
+    if (m.tipo === 'posto') {
+      ag.dove = 'posto'; ag.fretta = false; ag.verso = ag.posto.verso;
+      if (ag.posto.inPiedi) { ag.seduto = false; this._fermo(ag); }
+      else { // si gira verso la scrivania, poi si siede
+        this._mossa(ag, 'Talking_3', { fade: 0.25, vel: 0.5 }); ag.sedendosi = true;
+        ag.giro = () => this._mossa(ag, 'Stand_To_Sit', { fade: 0.2, unaVolta: true, poi: () => {
+          const [x, z] = this._mondo(ag.r, ag.posto.locale); ag.o.position.set(x, 0, z); ag.seduto = true; ag.sedendosi = false;
+          this._fermo(ag, 0); const d = ag.dopo; ag.dopo = null; d?.();
+        } });
+      }
+    } else if (m.tipo === 'svago') { ag.dove = 'svago'; ag.nodo = m.s.nodo; ag.verso = Math.atan2(m.s.guarda[0] - m.punto[0], m.s.guarda[1] - m.punto[1]); this._fermo(ag); }
+    else if (m.tipo === 'visita') {
+      ag.dove = 'visita'; ag.visita = { r: m.r, posto: m.posto }; const [x, z] = this._mondo(m.r, m.posto.locale); const p = ag.o.position; ag.verso = Math.atan2(x - p.x, z - p.z);
+      this._mossa(ag, 'Waving', { fade: 0.25, unaVolta: true, poi: () => this._fermo(ag) });
+    }
     ag.poi?.(); ag.poi = null;
   }
 
@@ -374,7 +457,10 @@ export class Mondo {
     ag.tag.classList.toggle('lav', stato === 'al_lavoro'); ag.tag.classList.toggle('err', stato === 'errore');
     ag.tag.querySelector('.ts').textContent = stato === 'al_lavoro' ? (progresso ? `${progresso}%` : 'al lavoro') : stato === 'errore' ? 'fermo' : '';
     const C = 2 * Math.PI * 8; ag.tag.querySelector('.v').style.strokeDashoffset = C * (1 - (stato === 'al_lavoro' ? Math.max(0.06, progresso / 100) : 0)); ag.tag.querySelector('.v').style.strokeDasharray = C;
-    if (lavora && !(prima === 'al_lavoro' || prima === 'errore')) { if (ag.dove !== 'posto' || ag.cammina) { ag.fretta = true; ag.consegnando = false; ag.cart.visible = false; this._vai(ag, { tipo: 'posto' }); } }
+    if (prima !== stato) {
+      if (lavora && (ag.dove !== 'posto' || ag.cammina)) { ag.fretta = true; ag.consegnando = false; ag.cart.visible = false; this._vai(ag, { tipo: 'posto' }); }
+      else if (ag.dove === 'posto' && !ag.cammina && !ag.sedendosi && !ag.alzandosi && !ag.unaVolta) this._fermo(ag);
+    }
     this._accessori();
   }
 
@@ -382,12 +468,13 @@ export class Mondo {
   consegna(da, a) {
     const A = this.agentiMap.get(da), B = this.agentiMap.get(a); if (!A || !B || A === B) return;
     if (A.stato === 'al_lavoro' || A.consegnando) return;
-    A.consegnando = true; A.cart.visible = true; A.fretta = false;
+    A.consegnando = true; A.fretta = false;
     this.fumetto(da, `Porto il materiale a ${B.info.nome}`);
     this._vai(A, { tipo: 'visita', r: B.r, posto: B.posto }, () => {
       A.cart.visible = false; this.fumetto(da, sceglie(['Ecco qua, tocca a te', 'Tutto tuo', 'Pronto, vai pure'])); setTimeout(() => this.fumetto(a, sceglie(['Grazie, ci penso io', 'Ricevuto!', 'Parto subito'])), 1400);
-      setTimeout(() => { A.consegnando = false; if (A.stato !== 'al_lavoro') this._vai(A, { tipo: 'posto' }); }, 3200);
+      setTimeout(() => { A.consegnando = false; if (A.stato !== 'al_lavoro') this._vai(A, { tipo: 'posto' }); }, 3600);
     });
+    A.cart.visible = true;
   }
 
   fumetto(codice, testo) {
@@ -399,19 +486,24 @@ export class Mondo {
 
   // tempo libero: caffè, Cervello, lounge, due chiacchiere con un collega
   _tempoLibero(ag, dt) {
-    if (ag.cammina || ag.consegnando || ag.stato === 'al_lavoro' || ag.stato === 'errore') return;
+    if (ag.cammina || ag.consegnando || ag.sedendosi || ag.alzandosi || ag.stato === 'al_lavoro' || ag.stato === 'errore') return;
     ag.attesa -= dt; if (ag.attesa > 0) return;
-    if (ag.dove !== 'posto') { ag.attesa = caso(30, 70); return this._vai(ag, { tipo: 'posto' }); }
+    if (ag.dove !== 'posto') { ag.attesa = caso(35, 80); return this._vai(ag, { tipo: 'posto' }); }
     const tira = Math.random();
-    if (tira < 0.62) {
-      const s = tira < 0.3 ? SVAGO[0] : sceglie(SVAGO); const occupati = [...this.agentiMap.values()].filter((x) => x.meta?.tipo === 'svago' && x.meta.s === s && x.dove !== 'posto').map((x) => x.meta.punto);
+    if (tira < 0.55) {
+      const s = tira < 0.28 ? SVAGO[0] : sceglie(SVAGO); const occupati = [...this.agentiMap.values()].filter((x) => x.meta?.tipo === 'svago' && x.meta.s === s && x.dove !== 'posto').map((x) => x.meta.punto);
       const punto = s.p.find((p) => !occupati.includes(p)); if (!punto) { ag.attesa = caso(10, 20); return; }
-      ag.attesa = caso(12, 26); this._vai(ag, { tipo: 'svago', s, punto }, () => Math.random() < 0.7 && this.fumetto(ag.info.codice, sceglie(s.fumetti)));
-    } else if (tira < 0.82) {
-      const altri = [...this.agentiMap.values()].filter((x) => x !== ag && x.dove === 'posto' && !x.cammina); if (!altri.length) { ag.attesa = caso(15, 30); return; }
-      const b = sceglie(altri); ag.attesa = caso(8, 14);
-      this._vai(ag, { tipo: 'visita', r: b.r, posto: b.posto }, () => { this.fumetto(ag.info.codice, sceglie(['Come va con la storia?', 'Hai visto i numeri di ieri?', 'Ti serve una mano?', 'Bella questa scena'])); setTimeout(() => this.fumetto(b.info.codice, sceglie(['Tutto bene, quasi finito', 'Sì, ottimi!', 'Per ora no, grazie', 'Grazie!'])), 1600); });
-    } else ag.attesa = caso(20, 45);
+      ag.attesa = caso(14, 28); this._vai(ag, { tipo: 'svago', s, punto }, () => Math.random() < 0.7 && this.fumetto(ag.info.codice, sceglie(s.fumetti)));
+    } else if (tira < 0.78) {
+      const altri = [...this.agentiMap.values()].filter((x) => x !== ag && x.dove === 'posto' && !x.cammina && !x.sedendosi && !x.alzandosi); if (!altri.length) { ag.attesa = caso(15, 30); return; }
+      const b = sceglie(altri); ag.attesa = caso(9, 15);
+      this._vai(ag, { tipo: 'visita', r: b.r, posto: b.posto }, () => {
+        this.fumetto(ag.info.codice, sceglie(['Come va con la storia?', 'Hai visto i numeri di ieri?', 'Ti serve una mano?', 'Bella questa scena']));
+        if (b.seduto && b.stato !== 'al_lavoro' && !b.unaVolta) this._mossa(b, 'Sitting_Talking', { fade: 0.4 });
+        setTimeout(() => this.fumetto(b.info.codice, sceglie(['Tutto bene, quasi finito', 'Sì, ottimi!', 'Per ora no, grazie', 'Grazie!'])), 1600);
+        setTimeout(() => { if (b.dove === 'posto' && !b.cammina && !b.unaVolta && !b.sedendosi) this._fermo(b); }, 9000);
+      });
+    } else { ag.attesa = caso(20, 45); if (ag.seduto && !ag.unaVolta) this._fermo(ag); }
   }
 
   // ON AIR, ring light, schermi accesi, fili verso il Cervello
@@ -455,7 +547,7 @@ export class Mondo {
     // in orizzontale il pannello sta a destra: il punto guardato si sposta a destra, la scena resta nella parte libera
     const sposta = (t, off, k) => { if (!larga) return t; const r = V(off.z, 0, -off.x).normalize(); return t.add(r.multiplyScalar(k)); };
     if (tipo === 'reparto') { const r = REPARTI.find((x) => x.id === id); const off = V(8, 12.5, 13); const t = sposta(V(r.x, 0.9, r.z), off, 5.2); return { t, p: t.clone().add(off) }; }
-    if (tipo === 'agente') { const q = this.agentiMap.get(id).o.position; const off = V(3.6, 3.8, 5.6); const t = sposta(V(q.x, 1.1, q.z), off, 1.9); return { t, p: t.clone().add(off) }; }
+    if (tipo === 'agente') { const ag = this.agentiMap.get(id), q = ag.o.position, ry = ag.o.rotation.y; const off = V(Math.cos(ry) * 4 - Math.sin(ry) * 1.6, 3.4, -Math.sin(ry) * 4 - Math.cos(ry) * 1.6); const t = sposta(V(q.x, 0.95, q.z), off, 1.7); return { t, p: t.clone().add(off) }; }
     if (tipo === 'cervello') { const off = V(7.5, 8.5, 11.5); const t = sposta(V(0, 2.0, 3.5), off, 4.2); return { t, p: t.clone().add(off) }; }
     const d = larga ? 1 : 1.55; return { t: V(-0.5, 0, 1.5), p: V(20 * d, 21 * d, 23 * d) };
   }
@@ -493,8 +585,8 @@ export class Mondo {
       if (ag.verso != null) { let dr = ag.verso - ag.o.rotation.y; dr = Math.atan2(Math.sin(dr), Math.cos(dr)); ag.o.rotation.y += dr * Math.min(1, dt * 7); }
       const lav = ag.stato === 'al_lavoro' && !ag.cammina; ag.anello.material.opacity += ((lav ? 0.55 + Math.sin(t * 3) * 0.2 : ag.stato === 'errore' ? 0.7 : 0) - ag.anello.material.opacity) * Math.min(1, dt * 4);
       if (ag.stato === 'errore') ag.anello.material.color.set('#ef4444'); else ag.anello.material.color.set(ag.info.colore || '#38bdf8');
-      const sd = ag.posto.scrivania?.sedia; if (sd) { const qui = ag.dove === 'posto' && !ag.cammina && ag.o.position.distanceToSquared(this._v3(ag)) < 0.3; const k = Math.min(1, dt * 3); sd.position.x += ((qui ? 0.95 : 0) - sd.position.x) * k; sd.position.z += ((qui ? 1.0 : 0.78) - sd.position.z) * k; sd.rotation.y += ((qui ? 0.6 : 0) - sd.rotation.y) * k; }
-      if (lav && ag.dove === 'posto') ag.o.position.y = Math.sin(t * 9 + ag.info.codice.length) * 0.004; // piccola vibrazione: scrive
+      if (ag.giro) { let dr = ag.verso - ag.o.rotation.y; dr = Math.atan2(Math.sin(dr), Math.cos(dr)); if (Math.abs(dr) < 0.06) { const g = ag.giro; ag.giro = null; ag.o.rotation.y = ag.verso; g(); } }
+      if (ag.cart.visible) ag.cart.position.y = 0.95 + Math.sin(t * 6) * 0.01;
     }
     // schermi che scorrono, timeline che avanza
     for (const s of this.schermi) if (s.attivo) s.tex.offset.y = (s.tex.offset.y + dt * 0.04) % 1;
@@ -531,10 +623,10 @@ export class Mondo {
   }
 
   _etichette() {
-    const v = new T.Vector3(), W = this.W, H = this.H; const dist = this.C.position.distanceTo(this.O.target);
+    const v = new T.Vector3(), v2 = new T.Vector3(), W = this.W, H = this.H; const dist = this.C.position.distanceTo(this.O.target);
     const compatte = dist > (this.W > 1000 ? 50 : 30); this.etichette.classList.toggle('compatte', compatte);
     const metti = (el, pos, dy = 0) => { v.copy(pos).project(this.C); const dietro = v.z > 1; const x = ((v.x + 1) / 2) * W, y = ((1 - v.y) / 2) * H + dy; el.style.transform = `translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0) translate(-50%,-100%)`; el.style.visibility = dietro || x < -80 || x > W + 80 || y < -60 || y > H + 60 ? 'hidden' : ''; };
-    for (const ag of this.agentiMap.values()) { const p = ag.o.position.clone(); p.y = 2.05; metti(ag.tag, p); metti(ag.fum, p, -30); }
+    for (const ag of this.agentiMap.values()) { const p = ag.testa ? ag.testa.getWorldPosition(v2) : ag.o.position.clone(); p.y += ag.testa ? 0.42 : 2.05; metti(ag.tag, p); metti(ag.fum, p, -30); }
     metti(this.tagCerv, new T.Vector3(0, 4.5, 3.5));
   }
 

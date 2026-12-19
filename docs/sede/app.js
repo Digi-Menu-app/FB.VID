@@ -5,7 +5,7 @@ import { vistaOutput } from '../banco.js?v=21';
 const URL_SB = 'https://pwtevmagvvasteqtdpce.supabase.co';
 const CHIAVE_SB = 'sb_publishable_9nwywHtWMOLkIrtCBafv-Q_IQJ28WbN';
 // supabase e l'ufficio 3D si scaricano insieme, non uno dopo l'altro
-const [modSb, { Mondo, REPARTI }] = await Promise.all([window.__SB_MOCK ? null : import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm'), window.__MONDO_IMPORT ? window.__MONDO_IMPORT() : import('./mondo.js?v=2')]);
+const [modSb, { Mondo, REPARTI }] = await Promise.all([window.__SB_MOCK ? null : import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm'), window.__MONDO_IMPORT ? window.__MONDO_IMPORT() : import('./mondo.js?v=3')]);
 const sb = window.__SB_MOCK ?? modSb.createClient(URL_SB, CHIAVE_SB);
 
 // ---------- piccoli attrezzi ----------
