@@ -1,4 +1,5 @@
 import { Sala } from './sala.js?v=21';
+import { Sede } from './sede.js?v=31';
 import { vistaOutput, DEMO } from './banco.js?v=21';
 
 // Chiave pubblicabile: fatta per stare nel browser. I dati sono protetti dalle regole RLS del database.
@@ -404,7 +405,10 @@ function paginaUfficio() {
       <div class="lato" id="lato"></div>
     </div>`;
   ufficio?.distruggi?.();
-  ufficio = new Sala($('#scena'), { onSeleziona: (c) => { vibra(); S.agenteSel = c; ufficio.evidenzia(c); if (c !== 'cervello') S.pin = c; disegnaLato(); disegnaBanco(); } });
+  // la sede 3D dove il telefono la regge; altrimenti la sala 2D di sempre
+  const webgl = (() => { try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch { return false; } })();
+  const sceglie = (c) => { vibra(); S.agenteSel = c; ufficio.evidenzia(c); if (c !== 'cervello' && S.agenti.some((a) => a.codice === c)) S.pin = c; disegnaLato(); disegnaBanco(); };
+  ufficio = webgl ? new Sede($('#scena'), { onSeleziona: sceglie }) : new Sala($('#scena'), { onSeleziona: sceglie });
   if (MOB.matches) trascinaVia($('#lato'), () => { S.agenteSel = null; ufficio?.evidenzia(null); disegnaLato(); $('#lato').style.transform = ''; }, { soglia: 90 });
   ufficio.imposta(S.agenti.filter((a) => a.attivo));
   statiPrecedenti = new Map();
@@ -424,16 +428,22 @@ function applicaStati(iniziale = false) {
   if (!ufficio || S.demo) return;
   const v = S.video.find((x) => x.id === S.videoUfficio);
   $('#faseUff') && ($('#faseUff').innerHTML = v ? chipFase(v.fase) : '');
-  const righe = S.lavori.filter((l) => l.video_id === S.videoUfficio);
+  const sede = ufficio instanceof Sede;
+  const vivi = new Set(S.video.filter((x) => !['scartato', 'pubblicato'].includes(x.fase)).map((x) => x.id));
+  const righe = sede ? S.lavori.filter((l) => vivi.has(l.video_id)) : S.lavori.filter((l) => l.video_id === S.videoUfficio);
   const partiti = [];
   for (const a of S.agenti) {
-    const r = righe.find((x) => x.agente === a.codice);
+    // nella sede conta il lavoro più importante dell'agente su qualsiasi produzione: al lavoro > fermo > fatto
+    const sue = righe.filter((x) => x.agente === a.codice);
+    const r = sede ? (sue.find((x) => x.stato === 'al_lavoro') || sue.find((x) => x.stato === 'errore' && S.video.find((v) => v.id === x.video_id)?.fase === 'errore') || null) : sue[0];
     const stato = r?.stato || 'in_attesa';
     const prima = statiPrecedenti.get(a.codice);
     if (!iniziale && prima !== 'al_lavoro' && stato === 'al_lavoro') partiti.push(a);
     statiPrecedenti.set(a.codice, stato);
-    ufficio.stato(a.codice, { stato, progresso: r?.progresso || 0, messaggio: stato === 'errore' ? r?.errore : undefined });
+    const titolo = sede && r ? S.video.find((v) => v.id === r.video_id)?.titolo : '';
+    ufficio.stato(a.codice, { stato, progresso: r?.progresso || 0, messaggio: stato === 'errore' ? r?.errore : sede && stato === 'al_lavoro' && titolo ? `Lavoro su “${titolo.split(':')[0]}”` : undefined });
   }
+  if (sede) numeriSede();
   partiti.forEach((a) => ufficio.consegna(a.dipende_da || null, a.codice, `Passo il lavoro a ${a.nome}`));
   const attivi = righe.filter((r) => r.stato === 'al_lavoro');
   const att = attivi[0];
@@ -731,6 +741,26 @@ function fermaDemo() {
 // PRODUZIONI
 // =====================================================================
 // Redazione automatica: magazzino, spesa del mese, stato
+// numeri veri per il pannello del Cervello (al massimo una lettura al minuto)
+let numeriLetti = 0;
+async function numeriSede() {
+  if (!(ufficio instanceof Sede)) return;
+  const conta = (f) => S.video.filter(f).length;
+  const base = { inLavoro: conta((v) => ['progetto', 'ricerca', 'copione', 'scene', 'voce', 'immagini', 'immagini_da_capo', 'correzione', 'montaggio', 'in_montaggio', 'controllo'].includes(v.fase)),
+    daGuardare: conta((v) => String(v.fase).startsWith('approvazione')), pronti: conta((v) => v.fase === 'pronto'), spesa: '–', budget: '–', controllo: '–' };
+  ufficio.dati({ ...(ufficio.numeri || {}), ...base, ...(ufficio._extra || {}) });
+  if (Date.now() - numeriLetti < 60000) return;
+  numeriLetti = Date.now();
+  const inizio = new Date(); inizio.setUTCDate(1); inizio.setUTCHours(0, 0, 0, 0);
+  const [{ data: sp }, { data: imp }, { data: sup }] = await Promise.all([
+    sb.from('fv_spese').select('usd').gte('creato_il', inizio.toISOString()),
+    sb.from('fv_impostazioni').select('valore').eq('chiave', 'redazione').maybeSingle(),
+    sb.from('fv_impostazioni').select('valore').eq('chiave', 'supervisore').maybeSingle()]);
+  const min = sup?.valore?.ultimo_controllo ? Math.round((Date.now() - new Date(sup.valore.ultimo_controllo)) / 60000) : null;
+  ufficio._extra = { spesa: (sp || []).reduce((a, x) => a + Number(x.usd), 0).toFixed(2).replace('.', ','), budget: imp?.valore?.budget_mese_usd || 20, controllo: min === null ? 'in attesa' : min < 2 ? 'adesso' : min < 60 ? `${min} min fa` : `${Math.round(min / 60)} h fa` };
+  ufficio.dati({ ...base, ...ufficio._extra });
+}
+
 async function disegnaRedazione() {
   const box = $('#redazione'); if (!box) return;
   const { data: imp } = await sb.from('fv_impostazioni').select('valore').eq('chiave', 'redazione').maybeSingle();
