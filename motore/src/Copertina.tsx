@@ -46,15 +46,23 @@ export const Copertina: React.FC<PropsCopertina> = (p) => {
   const W = yt ? 1280 : 1080, H = yt ? 720 : 1350;
   const acc = COLORI[p.accento || "oro"];
   const soloTesto = !yt && p.soggetti.length === 0;
-  const lato = p.testoLato || (p.vs ? "alto" : p.soggetti[0]?.lato === "sx" ? "dx" : "sx");
+  // il testo non copre mai i soggetti: YouTube = colonna opposta alla persona (o in alto con due rivali); Instagram = sempre in alto
+  const lato = p.testoLato || (p.vs || !yt ? "alto" : p.soggetti[0]?.lato === "sx" ? "dx" : "sx");
   // con due rivali ai lati il titolo sta al centro, stretto, per non coprire le facce
-  const larghezzaTesto = lato === "alto" ? W * (p.vs && yt ? 0.6 : 0.9) : W * (yt ? 0.54 : 0.86);
-  const maxFont = yt ? (lato === "alto" ? 150 : 165) : 160;
+  const larghezzaTesto = lato === "alto" ? W * 0.9 : W * 0.5;
+  const maxFont = yt ? (lato === "alto" ? 130 : 160) : 150;
   const righe = p.righe.slice(0, 3);
+  // misure: prima ogni riga riempie la larghezza, poi tutto il blocco si riduce se è troppo alto per il suo spazio
+  const grezze = righe.map((r) => misura(r.t, larghezzaTesto - (r.evidenzia ? 40 : 0), maxFont));
+  const altezzaMax = soloTesto ? H * 0.5 : lato === "alto" ? H * (yt ? 0.42 : 0.4) : H * 0.8;
+  const altezza = grezze.reduce((a, f) => a + f * 1.08, 0) + (p.sopra ? (yt ? 40 : 50) : 0) + (p.sotto && !soloTesto ? (yt ? 60 : 110) : 0);
+  const riduci = Math.min(1, altezzaMax / altezza);
+  const dimensioni = grezze.map((f) => f * riduci);
 
   const posSoggetto = (s: Soggetto, i: number): React.CSSProperties => {
-    const alt = H * (s.scala ?? (p.vs ? (yt ? 0.72 : 0.6) : yt ? 0.96 : 0.7));
-    const base: React.CSSProperties = { position: "absolute", bottom: yt ? -H * 0.02 : 0, height: alt, width: "auto", maxWidth: yt ? W * (p.vs ? 0.4 : 0.6) : W * (p.vs ? 0.56 : 0.95), objectFit: "contain", objectPosition: "bottom" };
+    // i soggetti stanno nella loro metà (o terzo, con due rivali) e sotto la fascia del titolo
+    const alt = H * (s.scala ?? (yt ? (p.vs ? 0.62 : 0.95) : 0.6));
+    const base: React.CSSProperties = { position: "absolute", bottom: yt ? -H * 0.01 : 0, height: alt, width: "auto", maxWidth: yt ? W * (p.vs ? 0.36 : 0.46) : W * (p.vs ? 0.5 : 0.92), objectFit: "contain", objectPosition: "bottom" };
     if (s.lato === "centro") return { ...base, left: "50%", transform: `translateX(-50%)${s.specchia ? " scaleX(-1)" : ""}` };
     const margine = yt ? (p.vs ? -W * 0.01 : W * 0.0) : -W * 0.03;
     return { ...base, [s.lato === "sx" ? "left" : "right"]: margine, transform: s.specchia ? "scaleX(-1)" : undefined };
@@ -90,7 +98,7 @@ export const Copertina: React.FC<PropsCopertina> = (p) => {
         ...(soloTesto ? { left: 64, right: 64, bottom: 150, alignItems: "flex-start", textAlign: "left" } : lato === "alto" ? { left: (W - larghezzaTesto) / 2, width: larghezzaTesto, top: yt ? 26 : 70 } : { [lato === "sx" ? "left" : "right"]: yt ? 48 : 54, top: yt ? 0 : 70, bottom: yt ? 0 : undefined, justifyContent: "center", width: larghezzaTesto, alignItems: lato === "dx" ? "flex-end" : "flex-start", textAlign: lato === "dx" ? "right" : "left" }) }}>
         {p.sopra && <div style={{ fontFamily: "Inter", fontWeight: 800, fontSize: yt ? 26 : 34, letterSpacing: 6, color: acc, textTransform: "uppercase", textShadow: "0 2px 10px rgba(0,0,0,0.9)", marginBottom: 4 }}>{p.sopra}</div>}
         {righe.map((r, i) => {
-          const fs = misura(r.t, larghezzaTesto - (r.evidenzia ? 40 : 0), maxFont);
+          const fs = dimensioni[i];
           return r.evidenzia ? (
             <div key={i} style={{ fontFamily: "Anton", fontSize: fs, lineHeight: 1.02, color: "#0b0b0b", background: acc, padding: `${fs * 0.04}px ${fs * 0.14}px ${fs * 0.02}px`, transform: "rotate(-2deg)", textTransform: "uppercase", boxShadow: "0 12px 30px rgba(0,0,0,0.6)", whiteSpace: "nowrap" }}>{r.t}</div>
           ) : (
@@ -101,7 +109,7 @@ export const Copertina: React.FC<PropsCopertina> = (p) => {
       </div>
 
       {p.numero && <div style={{ position: "absolute", right: 40, top: 40, fontFamily: "Inter", fontWeight: 800, fontSize: 30, color: "#fff", background: "rgba(0,0,0,0.55)", border: `2px solid ${acc}`, borderRadius: 40, padding: "8px 20px" }}>{p.numero}</div>}
-      {p.marchio && <div style={{ position: "absolute", left: yt ? 34 : 54, bottom: yt ? 24 : 46, fontFamily: "Anton", fontSize: yt ? 26 : 34, letterSpacing: 2, color: "#fff", opacity: 0.92, textShadow: "0 2px 10px rgba(0,0,0,0.9)" }}>BOOM! <span style={{ color: acc }}>IL SUCCESSO</span></div>}
+      {p.marchio && soloTesto && <div style={{ position: "absolute", left: yt ? 34 : 54, bottom: yt ? 24 : 46, fontFamily: "Anton", fontSize: yt ? 26 : 34, letterSpacing: 2, color: "#fff", opacity: 0.92, textShadow: "0 2px 10px rgba(0,0,0,0.9)" }}>BOOM! <span style={{ color: acc }}>IL SUCCESSO</span></div>}
     </AbsoluteFill>
   );
 };

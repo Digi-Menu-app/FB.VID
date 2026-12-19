@@ -1431,10 +1431,18 @@ async function agenteCopertine(v) {
   const content = [{ type: 'text', text: `Sei il grafico di "BOOM! IL SUCCESSO", canale YouTube italiano di documentari su aziende e imprenditori. Video: “${v.titolo}”.
 Titolo YouTube: “${v.metadati?.youtube?.titolo || v.titolo}”. Momenti forti: ${(v.short || []).map((x) => `«${x.gancio}»`).join(' ')}
 Ti mostro le foto vere del video, numerate. Progetta copertine da professionista, studiate per far cliccare (curiosità, conflitto, cifra, mistero) ma SEMPRE vere rispetto al video.
-REGOLE TESTO: 2 o 3 righe, in tutto 3-6 parole, ogni riga massimo 14 caratteri; UNA riga evidenziata (la parola che fa cliccare: una cifra, un "no", un nemico); niente frasi generiche, niente ripetere il titolo del video, niente punti esclamativi. Riga piccola "sopra" facoltativa (anno, luogo o nome, massimo 28 caratteri).
+REGOLE TESTO (le più importanti):
+- Il testo è UNA FRASE ITALIANA VERA E COMPLETA, con senso compiuto, che si capisce da sola anche da chi non conosce la storia: chi la legge deve capire DI CHI si parla (nomina il marchio o la persona, se la faccia non basta) e PERCHÉ è sorprendente.
+- 4-8 parole in tutto, divise in 2 o 3 righe che vanno a capo nei punti naturali della frase (mai spezzare un nome o un numero dalla sua parola); ogni riga massimo 16 caratteri.
+- UNA riga evidenziata: la parte che fa cliccare (una cifra, un rifiuto, un tradimento, un nemico).
+- Curiosità vera, non mistero vuoto: il fatto deve essere chiaro, la curiosità è sul "come" o sul "perché".
+- VIETATO: frasi tronche o criptiche ("6 anni dopo firmò con chi?", "prima del saluto le scarpe"), giochi di parole oscuri, ripetere il titolo del video, punti esclamativi, maiuscole inutili.
+- Esempi BUONI: "FORD VOLEVA / COMPRARE FERRARI" · "ENZO DISSE NO / A 18 MILIONI" · "DUE FRATELLI / DIVISERO UNA CITTÀ" · "PUMA TRADÌ / IL PATTO SU PELÉ".
+- Riga piccola "sopra" facoltativa: anno e luogo o il nome della persona in foto (massimo 28 caratteri).
+- Prima di rispondere rileggi ogni frase come se non sapessi niente della storia: se non si capisce, riscrivila.
 REGOLE IMMAGINI: soggetti = persone vere riconoscibili (o il prodotto simbolo), da scontornare. Scegli foto dove la persona è grande e SEPARATA dagli altri; "box" = riquadro della sola persona dalla testa alla vita, in frazioni 0-1 [x1,y1,x2,y2] dell'immagine. Per un oggetto (auto, prodotto) usa tipo "oggetto" e box intero [0,0,1,1] se occupa la foto. Lo sfondo è un'altra foto d'atmosfera (luogo, gara, fabbrica), mai la stessa del soggetto. "vs": true solo con due rivali (due soggetti, uno a sx e uno a dx).
 Accento: "oro", "rosso" o "blu", coerente con il marchio e l'emozione. Le 3 copertine YouTube devono essere DIVERSE tra loro (idea, soggetto, testo).
-Instagram: una copertina verticale (con "sotto": una frase di 8-14 parole che incuriosisce) e un carosello di 4 slide che racconta la storia in breve (ogni slide: righe 2 brevi, "sotto" con il fatto, "sfondo" una foto diversa; l'ultima invita a guardare il documentario completo su YouTube). Più la didascalia Instagram del carosello (3-4 frasi + domanda + 8 hashtag).
+Instagram: una copertina verticale (stesse regole di testo, con "sotto": una frase chiara di 8-14 parole che incuriosisce) e un carosello di 4 slide che racconta la storia in breve (ogni slide: righe 2 brevi, "sotto" con il fatto, "sfondo" una foto diversa; l'ultima invita a guardare il documentario completo su YouTube). Più la didascalia Instagram del carosello (3-4 frasi + domanda + 8 hashtag).
 Rispondi SOLO con \`\`\`json {"youtube":[{"righe":[{"t":"","evidenzia":false}],"sopra":"","accento":"oro","vs":false,"sfondo":0,"soggetti":[{"img":0,"box":[0,0,1,1],"tipo":"persona","lato":"dx"}]}],"instagram":{"righe":[],"sopra":"","sotto":"","accento":"oro","vs":false,"sfondo":0,"soggetti":[]},"carosello":[{"righe":[],"sotto":"","sfondo":0}],"didascalia":""}` }];
   for (const [k, f] of scelte.entries()) {
     const mini = path.join(OUT, 'cop', `m${k}.jpg`);
@@ -1478,7 +1486,7 @@ Rispondi SOLO con \`\`\`json {"youtube":[{"righe":[{"t":"","evidenzia":false}],"
   // secondo sguardo: le copertine come le vede chi scorre YouTube (anche piccole) — voto e ordine
   let giudizio = [];
   if (fileYt.length) {
-    const c2 = [{ type: 'text', text: `Sei il direttore creativo. Giudica queste ${fileYt.length} copertine YouTube per il video “${v.titolo}”. Per ognuna vedi la versione grande e quella piccola (come appare nel telefono). Voto 1-10 su: si legge in piccolo, fa venire voglia di cliccare, ritaglio pulito (niente aloni, pezzi di altre persone, teste tagliate), coerenza con la storia. Rispondi SOLO con \`\`\`json [{"n":1,"voto":0,"problema":"breve, o vuoto"}]` }];
+    const c2 = [{ type: 'text', text: `Sei il direttore creativo. Giudica queste ${fileYt.length} copertine YouTube per il video “${v.titolo}”. Per ognuna vedi la versione grande e quella piccola (come appare nel telefono). Voto 1-10 su: la frase ha senso compiuto e si capisce senza conoscere la storia, si legge in piccolo, fa venire voglia di cliccare, testo e persone non si coprono, ritaglio pulito (niente aloni, pezzi di altre persone, teste tagliate), coerenza con la storia. Una frase criptica o tronca vale al massimo 4. Rispondi SOLO con \`\`\`json [{"n":1,"voto":0,"problema":"breve, o vuoto"}]` }];
     for (const [k, f] of fileYt.entries()) {
       const g = path.join(OUT, 'cop', `g${k}.jpg`), pic = path.join(OUT, 'cop', `p${k}.jpg`);
       ffmpeg('-i', f.file, '-vf', 'scale=640:-2', '-q:v', '4', g); ffmpeg('-i', f.file, '-vf', 'scale=168:-2', '-q:v', '3', pic);
