@@ -97,7 +97,7 @@ function accesso() {
     <input id="email" type="email" placeholder="Email" autocomplete="username"><input id="pw" type="password" placeholder="Password" autocomplete="current-password">
     <button class="b oro" id="entra">Entra</button><div class="err" id="err"></div></div></div>`;
   const entra = async () => { $('#err').textContent = ''; const { error } = await sb.auth.signInWithPassword({ email: $('#email').value.trim(), password: $('#pw').value }); if (error) return ($('#err').textContent = 'Email o password non corrette.'); location.reload(); };
-  $('#entra').onclick = entra; $('#pw').onkeydown = (e) => e.key === 'Enter' && entra();
+  $('#entra').onclick = entra; $('#pw').addEventListener('keydown', (e) => { if (e.key === 'Enter') entra(); });
 }
 
 async function carica() {
