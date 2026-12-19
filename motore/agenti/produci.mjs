@@ -874,9 +874,11 @@ async function notifica(titolo, testo, pagina = 'oggi') {
 }
 
 // ---------- SPESE: ogni giro registra quanto ha speso (serve per il tetto mensile) ----------
+// si registra solo quello speso DALL'ULTIMA registrazione: più registrazioni nello stesso giro non contano due volte la stessa spesa
+let giaRegistrato = 0;
 async function registraSpesa(nota) {
-  const usd = costoStimato();
-  if (usd > 0) await sb.from('fv_spese').insert({ video_id: VID || null, voce: 'claude', usd, nota });
+  const usd = +(costoStimato() - giaRegistrato).toFixed(3);
+  if (usd > 0) { await sb.from('fv_spese').insert({ video_id: VID || null, voce: 'claude', usd, nota }); giaRegistrato += usd; }
 }
 async function spesaDelMese() {
   const inizio = new Date(); inizio.setUTCDate(1); inizio.setUTCHours(0, 0, 0, 0);
