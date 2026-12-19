@@ -1028,9 +1028,18 @@ function apriPacchetto(id) {
   const scarica = (u, nome) => u ? `<a class="btn sm" href="${esc(u)}" target="_blank" rel="noopener" download style="margin-top:8px">${I.installa} ${nome}</a>` : '';
   const posto = (titolo, corpo) => `<div class="box" style="margin-top:14px"><h4>${titolo}</h4>${corpo}</div>`;
   const yt = pk.youtube || {};
+  // copertine del Grafico: la migliore per prima, ognuna da scaricare; Instagram: copertina + carosello + didascalia
+  const scaricaImg = (u, nome) => u ? `${esc(u)}${u.includes('?') ? '&' : '?'}download=${encodeURIComponent(nome)}` : '';
+  const cop = pk.copertine;
+  const bloccoCopertine = cop?.youtube?.length ? posto('🖼️ Copertine YouTube', `<p style="color:var(--mute);font-size:13px;margin:4px 0 10px">La prima è la preferita dal direttore creativo. Scaricala e caricala come miniatura.</p>
+    ${cop.youtube.map((c, k) => `<div style="margin-top:${k ? 14 : 0}px"><img src="${esc(c.url)}" alt="" style="width:100%;border-radius:12px;display:block"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:6px"><span style="font-size:13px;color:var(--mute)">${k === 0 ? '⭐ Consigliata · ' : ''}voto ${c.voto || '–'}/10${c.problema ? ' · ' + esc(c.problema) : ''}</span><a class="btn sm" href="${scaricaImg(c.url, `copertina-${k + 1}.jpg`)}" target="_blank" rel="noopener">${I.installa} Scarica</a></div></div>`).join('')}`) : '';
+  const igImg = [cop?.instagram?.copertina, ...(cop?.instagram?.carosello || [])].filter(Boolean);
+  const bloccoInstagram = igImg.length ? posto('📷 Post Instagram (carosello)', `<div style="display:flex;gap:8px;overflow-x:auto;padding-bottom:6px">${igImg.map((u, k) => `<a href="${scaricaImg(u, `instagram-${k + 1}.jpg`)}" target="_blank" rel="noopener" style="flex:0 0 46%"><img src="${esc(u)}" alt="" style="width:100%;border-radius:10px;display:block"></a>`).join('')}</div><p style="color:var(--mute);font-size:13px;margin:6px 0 0">Tocca un'immagine per scaricarla. Pubblicale in quest'ordine.</p>${testo('Didascalia', cop.instagram.didascalia)}`) : '';
   const html = `<div class="sezione">Pacchetto pubblicazione</div><h2 class="serif" style="margin-bottom:6px">${esc(v.titolo)}</h2>
     <p style="color:var(--mute);font-size:14px;margin:0">Per ogni posto: scarica il video, copia i testi, pubblica.</p>
     ${posto('▶️ YouTube · video lungo', scarica(yt.video, 'Scarica il video HD') + testo('Titolo', yt.titolo) + testo('Descrizione', yt.descrizione) + testo('Tag', yt.tag))}
+    ${bloccoCopertine}
+    ${bloccoInstagram}
     ${(pk.shorts || []).map((s) => posto(`📱 Short ${s.n}${s.durata ? ' · ' + esc(s.durata) : ''}`,
       `${s.poster ? `<img src="${esc(s.poster)}" alt="" style="width:96px;border-radius:10px;float:right;margin:0 0 8px 10px">` : ''}${scarica(s.hd || s.video, 'Scarica lo Short')}${s.hd && s.video ? scarica(s.video, 'versione leggera') : ''}<div style="clear:both"></div>
       <div class="sezione" style="margin-top:12px">YouTube Shorts</div>${testo('Titolo', s.youtube_titolo)}${testo('Descrizione', s.youtube_descrizione)}

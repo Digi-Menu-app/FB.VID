@@ -32,6 +32,12 @@ jobs:
       - name: Installa il motore
         working-directory: motore
         run: npm ci && npx remotion browser ensure
+      - uses: actions/cache@v4
+        with:
+          path: ~/.u2net
+          key: u2net-copertine-v1
+      - name: Strumenti per scontornare (copertine)
+        run: python3 -m venv ~/venv-fb && ~/venv-fb/bin/pip install -q "rembg[cpu]" opencv-python-headless
       - name: Monta gli Short
         working-directory: motore
         env:

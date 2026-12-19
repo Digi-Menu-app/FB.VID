@@ -1,0 +1,47 @@
+name: Copertine FB.VID (YouTube e Instagram dai video già fatti)
+
+on:
+  workflow_dispatch:
+    inputs:
+      video:
+        description: 'ID del video'
+        required: true
+
+concurrency:
+  group: copertine-${{ inputs.video }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write   # release con gli Short in HD
+
+jobs:
+  short:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: motore/package-lock.json
+      - name: Strumenti video
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-noto-color-emoji > /dev/null
+      - name: Installa il motore
+        working-directory: motore
+        run: npm ci && npx remotion browser ensure
+      - uses: actions/cache@v4
+        with:
+          path: ~/.u2net
+          key: u2net-copertine-v1
+      - name: Strumenti per scontornare (copertine)
+        run: python3 -m venv ~/venv-fb && ~/venv-fb/bin/pip install -q "rembg[cpu]" opencv-python-headless
+      - name: Crea le copertine
+        working-directory: motore
+        env:
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: node agenti/produci.mjs copertine ${{ inputs.video }}

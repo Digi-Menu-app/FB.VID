@@ -1404,9 +1404,100 @@ async function creaShort(id) {
   }
   const { data: cur } = await sb.from('fv_video').select('metadati').eq('id', VID).single();
   await sb.from('fv_video').update({ metadati: { ...(cur?.metadati || {}), shorts: fatti, shorts_stato: 'fatto' } }).eq('id', VID);
+  try { await agenteCopertine(v); }
+  catch (e) { await log('grafico', `Copertine non riuscite: ${String(e.message || e).slice(0, 200)}`, 'avviso'); }
   try { await creaPacchetto(VID); }
   catch (e) { await log('montatore', `Pacchetto social non riuscito: ${String(e.message || e).slice(0, 200)}`, 'avviso'); }
   await notifica('Pacchetto pronto 📦', `“${v.titolo}”: video, Short e testi per YouTube, TikTok e Instagram nell'Archivio`, 'archivio');
+}
+
+// ---------- AGENTE GRAFICO: copertine YouTube e post Instagram studiati, non "fatti per fare" ----------
+// 1) il grafico (Claude, guarda le foto vere del video) progetta 3 copertine YouTube, la copertina Instagram e un carosello
+// 2) le persone e gli oggetti scelti si scontornano (modello per persone + solo la figura principale)
+// 3) il motore grafico compone (caratteri da miniatura, contorni, luci, sfondo scurito)
+// 4) un secondo sguardo giudica le copertine anche in piccolo (168 px, come su YouTube) e le mette in ordine
+async function agenteCopertine(v) {
+  if (!process.env.ANTHROPIC_API_KEY) return;
+  await log('grafico', 'Progetto copertine YouTube e post Instagram');
+  // foto candidate: prima le persone (una o due foto per persona), poi prodotti e luoghi; mai più di 16
+  const foto = v.piano.map((s, i) => ({ s, i })).filter(({ s }) => s.tipo === 'foto' && s.src && existsSync(path.join(PUB, s.src)));
+  const perPersona = new Map(); const scelte = [];
+  for (const f of foto) if (f.s.persona) { const n = perPersona.get(f.s.persona) || 0; if (n < 2) { scelte.push(f); perPersona.set(f.s.persona, n + 1); } }
+  for (const f of foto) if (!f.s.persona && scelte.length < 16) scelte.push(f);
+  if (scelte.length < 3) { await log('grafico', 'Troppe poche foto vere per una copertina studiata', 'avviso'); return; }
+  const dir = path.join(PUB, 'cop', VID.slice(0, 8)); mkdirSync(dir, { recursive: true }); mkdirSync(path.join(OUT, 'cop'), { recursive: true });
+  const content = [{ type: 'text', text: `Sei il grafico di "BOOM! IL SUCCESSO", canale YouTube italiano di documentari su aziende e imprenditori. Video: “${v.titolo}”.
+Titolo YouTube: “${v.metadati?.youtube?.titolo || v.titolo}”. Momenti forti: ${(v.short || []).map((x) => `«${x.gancio}»`).join(' ')}
+Ti mostro le foto vere del video, numerate. Progetta copertine da professionista, studiate per far cliccare (curiosità, conflitto, cifra, mistero) ma SEMPRE vere rispetto al video.
+REGOLE TESTO: 2 o 3 righe, in tutto 3-6 parole, ogni riga massimo 14 caratteri; UNA riga evidenziata (la parola che fa cliccare: una cifra, un "no", un nemico); niente frasi generiche, niente ripetere il titolo del video, niente punti esclamativi. Riga piccola "sopra" facoltativa (anno, luogo o nome, massimo 28 caratteri).
+REGOLE IMMAGINI: soggetti = persone vere riconoscibili (o il prodotto simbolo), da scontornare. Scegli foto dove la persona è grande e SEPARATA dagli altri; "box" = riquadro della sola persona dalla testa alla vita, in frazioni 0-1 [x1,y1,x2,y2] dell'immagine. Per un oggetto (auto, prodotto) usa tipo "oggetto" e box intero [0,0,1,1] se occupa la foto. Lo sfondo è un'altra foto d'atmosfera (luogo, gara, fabbrica), mai la stessa del soggetto. "vs": true solo con due rivali (due soggetti, uno a sx e uno a dx).
+Accento: "oro", "rosso" o "blu", coerente con il marchio e l'emozione. Le 3 copertine YouTube devono essere DIVERSE tra loro (idea, soggetto, testo).
+Instagram: una copertina verticale (con "sotto": una frase di 8-14 parole che incuriosisce) e un carosello di 4 slide che racconta la storia in breve (ogni slide: righe 2 brevi, "sotto" con il fatto, "sfondo" una foto diversa; l'ultima invita a guardare il documentario completo su YouTube). Più la didascalia Instagram del carosello (3-4 frasi + domanda + 8 hashtag).
+Rispondi SOLO con \`\`\`json {"youtube":[{"righe":[{"t":"","evidenzia":false}],"sopra":"","accento":"oro","vs":false,"sfondo":0,"soggetti":[{"img":0,"box":[0,0,1,1],"tipo":"persona","lato":"dx"}]}],"instagram":{"righe":[],"sopra":"","sotto":"","accento":"oro","vs":false,"sfondo":0,"soggetti":[]},"carosello":[{"righe":[],"sotto":"","sfondo":0}],"didascalia":""}` }];
+  for (const [k, f] of scelte.entries()) {
+    const mini = path.join(OUT, 'cop', `m${k}.jpg`);
+    try { ffmpeg('-i', path.join(PUB, f.s.src), '-vf', 'scale=420:-2', '-q:v', '5', mini); } catch { continue; }
+    content.push({ type: 'text', text: `Foto ${k}: ${f.s.persona ? `persona: ${f.s.persona}. ` : ''}${String(f.s.soggetto || f.s.didascalia || '').slice(0, 90)}` });
+    content.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: readFileSync(mini).toString('base64') } });
+  }
+  const prog = estraiJSON(await chiedi({ model: MODELLI.lavora, max_tokens: 4000, content }));
+  // scontorni: ogni soggetto richiesto, una volta sola
+  const lavori = [], mappa = new Map();
+  const soggetto = (x) => {
+    const f = scelte[x.img]; if (!f) return null;
+    const box = Array.isArray(x.box) && x.box.length === 4 ? x.box.map(Number) : null;
+    const chiave = `${x.img}-${(box || []).join(',')}-${x.tipo}`;
+    if (!mappa.has(chiave)) { const out = path.join(dir, `s${mappa.size}.png`); mappa.set(chiave, out); lavori.push([path.join(PUB, f.s.src), out, box, x.tipo === 'oggetto' ? 'oggetto' : 'persona']); }
+    return { src: path.relative(PUB, mappa.get(chiave)), lato: x.lato === 'sx' ? 'sx' : x.lato === 'centro' ? 'centro' : 'dx' };
+  };
+  const sfondo = (n) => (scelte[n] ? scelte[n].s.src : scelte[0].s.src);
+  const props = (c, formato) => ({ formato, sfondo: sfondo(c.sfondo), righe: (c.righe || []).slice(0, 3).map((r) => ({ t: String(r.t || '').slice(0, 22), evidenzia: !!r.evidenzia })).filter((r) => r.t),
+    sopra: c.sopra ? String(c.sopra).slice(0, 30) : undefined, sotto: c.sotto ? String(c.sotto).slice(0, 110) : undefined, accento: ['oro', 'rosso', 'blu'].includes(c.accento) ? c.accento : 'oro',
+    vs: !!c.vs && (c.soggetti || []).length === 2, soggetti: (c.soggetti || []).slice(0, 2).map(soggetto).filter(Boolean), marchio: formato === 'ig' });
+  const yt = (prog.youtube || []).slice(0, 3).map((c) => props(c, 'yt'));
+  const ig = prog.instagram ? props(prog.instagram, 'ig') : null;
+  const car = (prog.carosello || []).slice(0, 4).map((c, k) => ({ ...props({ ...c, soggetti: [] }, 'ig'), numero: `${k + 2}/${(prog.carosello || []).slice(0, 4).length + 1}` }));
+  if (lavori.length) {
+    const lista = path.join(OUT, 'cop', 'ritagli.json'); writeFileSync(lista, JSON.stringify(lavori));
+    const ris = JSON.parse(execFileSync(process.env.PYTHON_FB || path.join(process.env.HOME || '', 'venv-fb/bin/python'), [path.join(QUI, 'scontorna.py'), '--ritaglio', lista], { maxBuffer: 1 << 24 }).toString().trim().split('\n').pop());
+    // un soggetto che non si scontorna bene si toglie dalla copertina (meglio niente che un ritaglio brutto)
+    const ok = (sg) => (ris[path.join(PUB, sg.src)] || 0) > 0.05;
+    for (const p of [...yt, ig].filter(Boolean)) { p.soggetti = p.soggetti.filter(ok); if (p.soggetti.length < 2) p.vs = false; }
+  }
+  // composizione
+  const serveUrl = await bundle({ entryPoint: path.join(MOTORE, 'src/index.ts') });
+  const scatta = async (id, inputProps, file) => {
+    const comp = await selectComposition({ serveUrl, id, inputProps });
+    await renderStill({ composition: comp, serveUrl, inputProps, output: file, imageFormat: 'jpeg', jpegQuality: 92 });
+    return file;
+  };
+  const fileYt = [];
+  for (const [k, p] of yt.entries()) if (p.righe.length && (p.soggetti.length || p.sfondo)) fileYt.push({ p, file: await scatta('CopertinaYT', p, path.join(OUT, 'cop', `yt-${k + 1}.jpg`)) });
+  // secondo sguardo: le copertine come le vede chi scorre YouTube (anche piccole) — voto e ordine
+  let giudizio = [];
+  if (fileYt.length) {
+    const c2 = [{ type: 'text', text: `Sei il direttore creativo. Giudica queste ${fileYt.length} copertine YouTube per il video “${v.titolo}”. Per ognuna vedi la versione grande e quella piccola (come appare nel telefono). Voto 1-10 su: si legge in piccolo, fa venire voglia di cliccare, ritaglio pulito (niente aloni, pezzi di altre persone, teste tagliate), coerenza con la storia. Rispondi SOLO con \`\`\`json [{"n":1,"voto":0,"problema":"breve, o vuoto"}]` }];
+    for (const [k, f] of fileYt.entries()) {
+      const g = path.join(OUT, 'cop', `g${k}.jpg`), pic = path.join(OUT, 'cop', `p${k}.jpg`);
+      ffmpeg('-i', f.file, '-vf', 'scale=640:-2', '-q:v', '4', g); ffmpeg('-i', f.file, '-vf', 'scale=168:-2', '-q:v', '3', pic);
+      c2.push({ type: 'text', text: `Copertina ${k + 1}:` });
+      c2.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: readFileSync(g).toString('base64') } });
+      c2.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: readFileSync(pic).toString('base64') } });
+    }
+    try { giudizio = estraiJSON(await chiedi({ model: MODELLI.lavora, max_tokens: 800, content: c2 })); } catch { giudizio = []; }
+  }
+  const voto = (k) => Number((Array.isArray(giudizio) ? giudizio : []).find((x) => Number(x.n) === k + 1)?.voto) || 0;
+  const problema = (k) => String((Array.isArray(giudizio) ? giudizio : []).find((x) => Number(x.n) === k + 1)?.problema || '');
+  const youtube = [];
+  for (const [k, f] of fileYt.entries()) youtube.push({ url: await carica(`copertine/yt-${k + 1}.jpg`, f.file, 'image/jpeg'), testo: f.p.righe.map((r) => r.t).join(' '), voto: voto(k), problema: problema(k) });
+  youtube.sort((a, b) => b.voto - a.voto);
+  const instagram = { copertina: null, carosello: [], didascalia: String(prog.didascalia || '') };
+  if (ig?.righe.length) instagram.copertina = await carica('copertine/ig-1.jpg', await scatta('CopertinaIG', ig, path.join(OUT, 'cop', 'ig-1.jpg')), 'image/jpeg');
+  for (const [k, p] of car.entries()) if (p.righe.length) instagram.carosello.push(await carica(`copertine/ig-${k + 2}.jpg`, await scatta('CopertinaIG', p, path.join(OUT, 'cop', `ig-${k + 2}.jpg`)), 'image/jpeg'));
+  const { data: ora } = await sb.from('fv_video').select('metadati').eq('id', VID).single();
+  await sb.from('fv_video').update({ metadati: { ...(ora?.metadati || {}), copertine: { youtube, instagram } } }).eq('id', VID);
+  await log('grafico', `Copertine pronte: ${youtube.length} per YouTube (la migliore ha ${youtube[0]?.voto || '?'}/10), ${instagram.carosello.length + (instagram.copertina ? 1 : 0)} immagini per Instagram`, 'ok');
+  if (youtube[0] && youtube[0].voto < 6) await log('grafico', `Copertine sotto la sufficienza: ${youtube[0].problema}. Meglio guardarle prima di pubblicare`, 'avviso');
 }
 
 // ---------- PACCHETTO DI PUBBLICAZIONE: per ogni posto (YouTube, Shorts, TikTok, Instagram) file + testi pronti da copiare ----------
@@ -1459,7 +1550,9 @@ Per ogni Short:
 Rispondi SOLO con \`\`\`json [{"n": 1, "youtube_titolo": "", "youtube_descrizione": "", "tiktok": "", "instagram": ""}]` }] }));
     social = Array.isArray(r) ? r : [];
   }
+  const copertine = (await sb.from('fv_video').select('metadati').eq('id', VID).single()).data?.metadati?.copertine || null;
   const pacchetto = {
+    copertine,
     youtube: { titolo: yt.titolo || v.titolo, descrizione: descrizioneCompleta(yt.descrizione, crediti), tag: (yt.tag || []).join(', '), video: v.output?.['Video completo HD (per YouTube)'] || null },
     shorts: shorts.map((s) => ({ ...s, ...(social.find((x) => Number(x.n) === s.n) || {}) })),
     creato_il: new Date().toISOString(),
@@ -1537,6 +1630,16 @@ if (MODO === 'pezzo' || MODO === 'unisci') lavoroPezzi().then(() => MODO === 'un
 else if (MODO === 'prepara') lineaMontaggio();
 else if (MODO === 'short') lavoroShort();
 else if (MODO === 'pacchetto') lavoroPacchetto();
+else if (MODO === 'copertine') (async () => {
+  try {
+    VID = ARG1;
+    const { data: v } = await sb.from('fv_video').select('*').eq('id', VID).single();
+    await caricaMateriali();
+    await agenteCopertine(v);
+    await creaPacchetto(VID);
+    await registraSpesa('Copertine').catch(() => {});
+  } catch (e) { console.error(e); await log('grafico', `Copertine non riuscite: ${String(e.message || e).slice(0, 300)}`, 'errore'); process.exitCode = 1; }
+})();
 else if (MODO === 'taratura') verificaIdee(true).catch((e) => { console.error(e); process.exitCode = 1; });
 else if (MODO === 'verifica-idee') verificaIdee().catch((e) => { console.error(e); process.exitCode = 1; });
 else main().then(async () => { if (ancora) { const ok = await avvia('produzione.yml'); console.log(ok ? 'Prossimo giro avviato' : 'Prossimo giro: aspetto il giro programmato'); } });

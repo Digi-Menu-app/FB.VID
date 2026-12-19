@@ -1,5 +1,6 @@
 import React from "react";
-import { Composition, staticFile } from "remotion";
+import { Composition, Still, staticFile } from "remotion";
+import { Copertina, type PropsCopertina } from "./Copertina";
 import { Documentario, durataTotale } from "./Documentario";
 import { FPS } from "./tema";
 import type { Video } from "./tipi";
@@ -39,5 +40,7 @@ export const Root: React.FC = () => (
         return { props: { video }, durationInFrames: durataTotale(video, FPS) };
       }}
     />
+    <Still id="CopertinaYT" component={Copertina} width={1280} height={720} defaultProps={{ formato: "yt", soggetti: [], righe: [{ t: "Titolo" }] } as PropsCopertina} />
+    <Still id="CopertinaIG" component={Copertina} width={1080} height={1350} defaultProps={{ formato: "ig", soggetti: [], righe: [{ t: "Titolo" }] } as PropsCopertina} />
   </>
 );
