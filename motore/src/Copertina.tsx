@@ -45,6 +45,7 @@ export const Copertina: React.FC<PropsCopertina> = (p) => {
   const yt = p.formato === "yt";
   const W = yt ? 1280 : 1080, H = yt ? 720 : 1350;
   const acc = COLORI[p.accento || "oro"];
+  const soloTesto = !yt && p.soggetti.length === 0;
   const lato = p.testoLato || (p.vs ? "alto" : p.soggetti[0]?.lato === "sx" ? "dx" : "sx");
   // con due rivali ai lati il titolo sta al centro, stretto, per non coprire le facce
   const larghezzaTesto = lato === "alto" ? W * (p.vs && yt ? 0.6 : 0.9) : W * (yt ? 0.54 : 0.86);
@@ -62,12 +63,13 @@ export const Copertina: React.FC<PropsCopertina> = (p) => {
   return (
     <AbsoluteFill style={{ background: "#07080b", overflow: "hidden" }}>
       {/* sfondo: atmosfera, mai protagonista */}
-      {p.sfondo && <Img src={staticFile(p.sfondo)} style={{ position: "absolute", inset: -40, width: W + 80, height: H + 80, objectFit: "cover", filter: "blur(3px) brightness(0.5) saturate(1.25) contrast(1.15)" }} />}
+      {p.sfondo && <Img src={staticFile(p.sfondo)} style={{ position: "absolute", inset: -40, width: W + 80, height: H + 80, objectFit: "cover", filter: soloTesto ? "brightness(0.8) saturate(1.2) contrast(1.1)" : "blur(3px) brightness(0.5) saturate(1.25) contrast(1.15)" }} />}
       {/* luce colorata dietro i soggetti e lato testo scuro per la leggibilità */}
       {p.soggetti.map((s, i) => (
         <AbsoluteFill key={"l" + i} style={{ background: `radial-gradient(circle at ${s.lato === "sx" ? "22%" : s.lato === "dx" ? "78%" : "50%"} ${yt ? "60%" : "72%"}, ${acc}55 0%, ${acc}18 28%, transparent 55%)` }} />
       ))}
-      <AbsoluteFill style={{ background: lato === "alto"
+      {soloTesto && <AbsoluteFill style={{ background: "linear-gradient(0deg, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.8) 38%, rgba(0,0,0,0.1) 70%, rgba(0,0,0,0.35) 100%)" }} />}
+      <AbsoluteFill style={{ display: soloTesto ? "none" : undefined, background: lato === "alto"
         ? "linear-gradient(180deg, rgba(0,0,0,0.88) 0%, rgba(0,0,0,0.55) 32%, rgba(0,0,0,0) 58%)"
         : `linear-gradient(${lato === "sx" ? 90 : 270}deg, rgba(0,0,0,0.92) 0%, rgba(0,0,0,0.7) 34%, rgba(0,0,0,0) 62%)` }} />
       <AbsoluteFill style={{ background: "radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,0.65) 100%)" }} />
@@ -79,13 +81,13 @@ export const Copertina: React.FC<PropsCopertina> = (p) => {
       ))}
 
       {p.vs && (
-        <div style={{ position: "absolute", left: "50%", top: yt ? "64%" : "70%", transform: "translate(-50%,-50%) rotate(-6deg)", fontFamily: "Anton", fontSize: yt ? 118 : 150, color: acc, WebkitTextStroke: "8px #000", paintOrder: "stroke fill", textShadow: "0 10px 30px rgba(0,0,0,0.8)", letterSpacing: 2 }}>VS</div>
+        <div style={{ position: "absolute", left: "50%", top: yt ? "84%" : "88%", transform: "translate(-50%,-50%) rotate(-6deg)", fontFamily: "Anton", fontSize: yt ? 118 : 150, color: acc, WebkitTextStroke: "8px #000", paintOrder: "stroke fill", textShadow: "0 10px 30px rgba(0,0,0,0.8)", letterSpacing: 2 }}>VS</div>
       )}
 
       {/* titolo */}
       <div style={{ position: "absolute", display: "flex", flexDirection: "column", gap: yt ? 6 : 10,
         alignItems: lato === "alto" ? "center" : "flex-start", textAlign: lato === "alto" ? "center" : "left",
-        ...(lato === "alto" ? { left: (W - larghezzaTesto) / 2, width: larghezzaTesto, top: yt ? 26 : 70 } : { [lato === "sx" ? "left" : "right"]: yt ? 48 : 54, top: yt ? 0 : 70, bottom: yt ? 0 : undefined, justifyContent: "center", width: larghezzaTesto, alignItems: lato === "dx" ? "flex-end" : "flex-start", textAlign: lato === "dx" ? "right" : "left" }) }}>
+        ...(soloTesto ? { left: 64, right: 64, bottom: 150, alignItems: "flex-start", textAlign: "left" } : lato === "alto" ? { left: (W - larghezzaTesto) / 2, width: larghezzaTesto, top: yt ? 26 : 70 } : { [lato === "sx" ? "left" : "right"]: yt ? 48 : 54, top: yt ? 0 : 70, bottom: yt ? 0 : undefined, justifyContent: "center", width: larghezzaTesto, alignItems: lato === "dx" ? "flex-end" : "flex-start", textAlign: lato === "dx" ? "right" : "left" }) }}>
         {p.sopra && <div style={{ fontFamily: "Inter", fontWeight: 800, fontSize: yt ? 26 : 34, letterSpacing: 6, color: acc, textTransform: "uppercase", textShadow: "0 2px 10px rgba(0,0,0,0.9)", marginBottom: 4 }}>{p.sopra}</div>}
         {righe.map((r, i) => {
           const fs = misura(r.t, larghezzaTesto - (r.evidenzia ? 40 : 0), maxFont);
@@ -95,7 +97,7 @@ export const Copertina: React.FC<PropsCopertina> = (p) => {
             <div key={i} style={{ fontFamily: "Anton", fontSize: fs, lineHeight: 1.0, color: "#fff", textTransform: "uppercase", WebkitTextStroke: `${Math.max(4, fs * 0.05)}px #000`, paintOrder: "stroke fill", textShadow: "0 8px 26px rgba(0,0,0,0.85)", whiteSpace: "nowrap" }}>{r.t}</div>
           );
         })}
-        {p.sotto && <div style={{ fontFamily: "Inter", fontWeight: 800, fontSize: yt ? 26 : 38, color: "#fff", textShadow: "0 2px 12px rgba(0,0,0,0.95)", marginTop: 10, maxWidth: larghezzaTesto, lineHeight: 1.25 }}>{p.sotto}</div>}
+        {p.sotto && <div style={{ fontFamily: "Inter", fontWeight: 800, fontSize: yt ? 26 : soloTesto ? 46 : 38, color: "#fff", textShadow: "0 2px 12px rgba(0,0,0,0.95)", marginTop: 10, maxWidth: larghezzaTesto, lineHeight: 1.25 }}>{p.sotto}</div>}
       </div>
 
       {p.numero && <div style={{ position: "absolute", right: 40, top: 40, fontFamily: "Inter", fontWeight: 800, fontSize: 30, color: "#fff", background: "rgba(0,0,0,0.55)", border: `2px solid ${acc}`, borderRadius: 40, padding: "8px 20px" }}>{p.numero}</div>}
