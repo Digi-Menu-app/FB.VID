@@ -21,7 +21,7 @@ export function controllaBudget(prossima) {
 // Legge la risposta in streaming: arriva a pezzi, così le risposte lunghe (anche 10+ minuti) non vanno in timeout
 async function leggiStream(r) {
   const blocchi = [], json = {};
-  let stop = null, usage = {}, buf = '';
+  let stop = null, usage = {}, buf = '', dettagli = null;
   const dec = new TextDecoder();
   for await (const pezzo of r.body) {
     buf += dec.decode(pezzo, { stream: true });
@@ -46,15 +46,16 @@ async function leggiStream(r) {
         if (json[d.index] !== undefined) blocchi[d.index].input = json[d.index] ? JSON.parse(json[d.index]) : {};
       } else if (d.type === 'message_delta') {
         stop = d.delta.stop_reason;
+        if (d.delta.stop_details) dettagli = d.delta.stop_details;
         usage = { ...usage, ...d.usage };
       } else if (d.type === 'error') throw new Error(`Claude stream: ${JSON.stringify(d.error).slice(0, 300)}`);
     }
   }
   if (!stop) throw new Error('Stream interrotto prima della fine');
-  return { content: blocchi.filter(Boolean), stop_reason: stop, usage };
+  return { content: blocchi.filter(Boolean), stop_reason: stop, usage, stop_details: dettagli };
 }
 
-export async function chiedi({ model = MODELLI.lavora, system, content, tools, max_tokens = 8000 }) {
+export async function chiedi({ model = MODELLI.lavora, system, content, tools, max_tokens = 8000, _tentativo = 0 }) {
   const key = process.env.ANTHROPIC_API_KEY;
   if (!key) throw new Error('Manca il segreto ANTHROPIC_API_KEY');
   // freno di sicurezza solo contro spese fuori controllo (il doppio del previsto): il tetto normale si controlla tra una fase e l'altra
@@ -97,8 +98,10 @@ export async function chiedi({ model = MODELLI.lavora, system, content, tools, m
     if (!accumulato.trim()) {
       // risposta vuota (rifiuto del modello o solo blocchi non di testo): si dice perché e, se era il modello di punta, si riprova una volta con l'altro
       const tipi = j.content.map((b) => b.type).join(',') || 'nessuno';
-      console.log(`  Claude: risposta senza testo (stop: ${j.stop_reason}, blocchi: ${tipi}, token out: ${j.usage?.output_tokens})`);
-      if (model === MODELLI.ragiona) return chiedi({ model: MODELLI.lavora, system, content, tools, max_tokens: Math.min(max_tokens, 64000) });
+      console.log(`  Claude: risposta senza testo (stop: ${j.stop_reason}, blocchi: ${tipi}, token out: ${j.usage?.output_tokens}${j.stop_details ? ', dettagli: ' + JSON.stringify(j.stop_details).slice(0, 300) : ''})`);
+      // un rifiuto a volte è casuale: si riprova una volta uguale, poi con l'altro modello
+      if (_tentativo === 0) return chiedi({ model, system, content, tools, max_tokens, _tentativo: 1 });
+      if (_tentativo === 1) return chiedi({ model: model === MODELLI.lavora ? MODELLI.ragiona : MODELLI.lavora, system, content, tools, max_tokens: Math.min(max_tokens, 64000), _tentativo: 2 });
       throw new Error(`Claude ha risposto senza testo (stop: ${j.stop_reason}, blocchi: ${tipi})`);
     }
     return accumulato;
