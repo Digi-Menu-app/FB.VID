@@ -130,6 +130,7 @@ function guscio() {
         <div class="marchio serif">FB<span>.</span>VID<small>AI PRODUCTION STUDIO</small></div>
         <div class="sel-canale"><label>Canale</label><select id="selCanale"></select></div>
         <nav class="nav">${voci.map(([k, t]) => `<button data-p="${k}">${I[k]}<span>${t}</span>${k === 'produzioni' ? '<b class="conta nascosto" id="contaTuo"></b>' : ''}</button>`).join('')}</nav>
+        <a class="btn sm oro" href="sede/" style="margin:0 6px 10px;justify-content:center;text-decoration:none">✨ Apri La Sede (nuova)</a>
         <button class="btn sm installa ${promptInstalla ? '' : 'nascosto'}" id="installaPc" style="margin:0 6px 10px">${I.installa} Installa l'app</button>
         <div class="utente"><div class="av">${esc(S.utente.email[0].toUpperCase())}</div><div>${esc(S.utente.email)}</div><button class="btn sm ghost" id="esci" title="Esci">Esci</button></div>
       </aside>
@@ -187,6 +188,7 @@ function foglioCanali() {
 function foglioAltro() {
   modale(`<div class="mprofilo"><div class="av">${esc(S.utente.email[0].toUpperCase())}</div><div><b>${esc(S.utente.email)}</b><span>Amministratore</span></div></div>
     <div class="mlista">
+      <a href="sede/" style="text-decoration:none">${I.ufficio}<div><b>✨ La Sede (nuova)</b><span>L'ufficio 3D: tutto da lì, gira il telefono</span></div></a>
       <button data-v="ufficio">${I.ufficio}<div><b>Sala di controllo</b><span>Gli agenti al lavoro, dal vivo</span></div></button>
       <button data-v="agenti">${I.agenti}<div><b>Agenti</b><span>La squadra e il lavoro di ognuno</span></div></button>
       <button data-v="canali">${I.canali}<div><b>Canali</b><span>I tuoi canali YouTube e le loro regole</span></div></button>

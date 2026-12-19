@@ -422,7 +422,7 @@ body.mobile .modale h2{font-size:22px}
 body.mobile .modale .azioni{position:sticky;bottom:-22px;margin:18px -18px -22px;padding:12px 18px calc(12px + env(safe-area-inset-bottom,0px));background:linear-gradient(180deg,transparent,var(--pan) 30%)}
 body.mobile .modale .azioni .btn{flex:1;justify-content:center;padding:13px;border-radius:14px}
 .mlista{display:flex;flex-direction:column;gap:6px;margin-top:10px}
-.mlista button{display:flex;align-items:center;gap:14px;text-align:left;padding:14px;border-radius:16px;background:var(--pan2);border:1px solid var(--line);transition:transform .2s cubic-bezier(.34,1.56,.64,1),border-color .2s}
+.mlista button,.mlista a{color:inherit;display:flex;align-items:center;gap:14px;text-align:left;padding:14px;border-radius:16px;background:var(--pan2);border:1px solid var(--line);transition:transform .2s cubic-bezier(.34,1.56,.64,1),border-color .2s}
 .mlista button:active{transform:scale(.97)}
 .mlista button.on{border-color:var(--oro2);background:color-mix(in srgb,var(--oro) 8%,var(--pan2))}
 .mlista button>i{flex:none;width:12px;height:12px;border-radius:50%}
