@@ -4,8 +4,9 @@ import { vistaOutput } from '../banco.js?v=21';
 
 const URL_SB = 'https://pwtevmagvvasteqtdpce.supabase.co';
 const CHIAVE_SB = 'sb_publishable_9nwywHtWMOLkIrtCBafv-Q_IQJ28WbN';
-const sb = window.__SB_MOCK ?? (await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm')).createClient(URL_SB, CHIAVE_SB);
-const { Mondo, REPARTI } = await (window.__MONDO_IMPORT ? window.__MONDO_IMPORT() : import('./mondo.js?v=1'));
+// supabase e l'ufficio 3D si scaricano insieme, non uno dopo l'altro
+const [modSb, { Mondo, REPARTI }] = await Promise.all([window.__SB_MOCK ? null : import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm'), window.__MONDO_IMPORT ? window.__MONDO_IMPORT() : import('./mondo.js?v=2')]);
+const sb = window.__SB_MOCK ?? modSb.createClient(URL_SB, CHIAVE_SB);
 
 // ---------- piccoli attrezzi ----------
 const $ = (s, r = document) => r.querySelector(s);
@@ -42,6 +43,7 @@ const S = { canali: [], canale: (() => { try { return localStorage.getItem('fbvi
 const SPECIALI = [{ codice: 'supervisore', nome: 'Supervisore', ruolo: 'Controlla la catena ogni mezz’ora', colore: '#a78bfa' }, { codice: 'scout', nome: 'Scout', ruolo: 'Cerca storie nuove con foto vere', colore: '#22d3ee' }];
 const agente = (c) => S.agenti.find((a) => a.codice === c) || SPECIALI.find((a) => a.codice === c) || { codice: c, nome: c, ruolo: '', colore: '#94a3b8' };
 let mondo = null; const prima = new Map();
+const M = () => (mondo && mondo.ok ? mondo : null); // l'ufficio 3D, solo quando è pronto
 
 // ---------- link firmati alle anteprime private (una richiesta per tutte) ----------
 const firmati = new Map(), inArrivo = new Set(), daFirmare = new Set(); let firmaT = null;
@@ -68,14 +70,24 @@ async function avvio() {
   if (!session) return accesso();
   S.utente = session.user;
   guscio();
-  mondo = new Mondo($('#mondo'), { onTocca: tocca });
-  const barra = $('#avvio .barra i'); if (barra) barra.style.width = '45%';
-  await Promise.all([carica(), mondo.pronto]);
-  if (barra) barra.style.width = '100%';
-  mondo.agenti([...S.agenti.filter((a) => a.attivo), ...SPECIALI]);
-  applica(true); arredi();
-  setTimeout(() => { $('#avvio')?.classList.add('via'); setTimeout(() => $('#avvio')?.remove(), 700); }, 250);
+  const barra = $('#avvio .barra i'), sotto = $('#avvio .sotto');
+  const passo = (f, t) => { if (barra) barra.style.width = Math.round(10 + f * 85) + '%'; if (sotto && t) sotto.textContent = t; };
+  passo(0, 'Collego i dati…');
+  mondo = new Mondo($('#mondo'), { onTocca: tocca, onCarica: (f, t) => passo(0.3 + f * 0.7, t) });
+  const apri = () => { $('#avvio')?.classList.add('via'); setTimeout(() => $('#avvio')?.remove(), 700); };
+  await carica(); passo(0.3, 'Arrivano gli agenti…'); hud();
   ascolta(); setInterval(() => { leggiNumeri(); applica(); }, 60000);
+  // se l'ufficio 3D ci mette troppo, entri lo stesso: i pannelli funzionano e gli agenti arrivano appena pronti
+  const lento = setTimeout(() => { apri(); toast('L’ufficio 3D sta ancora caricando…'); }, 15000);
+  try {
+    await mondo.pronto;
+    mondo.agenti([...S.agenti.filter((a) => a.attivo), ...SPECIALI]);
+    applica(true); arredi();
+  } catch (e) {
+    console.error(e); mondo = null; document.body.classList.add('senza-3d');
+    toast('La Sede 3D non parte su questo dispositivo: ' + (e.message || e), 'err');
+  }
+  clearTimeout(lento); passo(1); setTimeout(apri, 200);
   benvenuto();
 }
 
@@ -109,13 +121,13 @@ async function leggiNumeri(forza) {
 }
 
 let ricT = null;
-function ricarica() { clearTimeout(ricT); ricT = setTimeout(async () => { await carica(); mondo?.agenti([...S.agenti.filter((a) => a.attivo), ...SPECIALI]); applica(); arredi(); ridisegnaPannello(); if (S.pagina !== 'sede') pagine[S.pagina]?.(true); }, 350); }
+function ricarica() { clearTimeout(ricT); ricT = setTimeout(async () => { await carica(); M()?.agenti([...S.agenti.filter((a) => a.attivo), ...SPECIALI]); applica(); arredi(); ridisegnaPannello(); if (S.pagina !== 'sede') pagine[S.pagina]?.(true); }, 350); }
 function ascolta() {
   sb.channel('sede')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'fv_video' }, () => ricarica())
     .on('postgres_changes', { event: '*', schema: 'public', table: 'fv_agenti' }, () => ricarica())
     .on('postgres_changes', { event: '*', schema: 'public', table: 'fv_agente_lavoro' }, (p) => { const n = p.new; if (!n?.id) return; const i = S.lavori.findIndex((x) => x.id === n.id); i >= 0 ? (S.lavori[i] = n) : S.lavori.push(n); clearTimeout(ascolta.t); ascolta.t = setTimeout(() => { applica(); arredi(); ridisegnaPannello(); }, 300); })
-    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'fv_registro' }, (p) => { if (!S.video.some((v) => v.id === p.new.video_id)) return; S.registro.unshift(p.new); S.registro.length = Math.min(S.registro.length, 60); mondo?.fumetto(p.new.agente, p.new.messaggio); ticker(p.new); })
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'fv_registro' }, (p) => { if (!S.video.some((v) => v.id === p.new.video_id)) return; S.registro.unshift(p.new); S.registro.length = Math.min(S.registro.length, 60); M()?.fumetto(p.new.agente, p.new.messaggio); ticker(p.new); })
     .subscribe();
 }
 
@@ -135,7 +147,7 @@ function tuoi() {
   return t;
 }
 function applica(iniziale = false) {
-  if (!mondo) return;
+  if (!M()) return;
   const vivi = new Set(S.video.filter((x) => !['scartato', 'pubblicato'].includes(x.fase)).map((x) => x.id));
   const righe = S.lavori.filter((l) => vivi.has(l.video_id));
   const partiti = [];
@@ -158,7 +170,7 @@ function applica(iniziale = false) {
   hud();
 }
 function arredi() {
-  if (!mondo?.texBacheca) return;
+  if (!M()) return;
   const inCorso = S.video.find((v) => IN_LAVORO.includes(v.fase)) || S.video.find((v) => v.fase !== 'scartato');
   mondo.bacheca(inCorso?.titolo || '');
   const conta = (f) => S.video.filter(f).length;
@@ -192,8 +204,8 @@ function guscio() {
   $('#tuo').onclick = () => { vibra(); apri('tuoi'); };
   $('#hSpesa').onclick = $('#hLive').onclick = () => { vibra(); tocca({ tipo: 'cervello' }); };
   $('#pX').onclick = chiudiPannello; $('#pInd').onclick = indietro;
-  $('#zSede').onclick = () => { vibra(); chiudiPannello(); mondo?.inquadra('sede'); };
-  const zoom = (f) => { if (!mondo) return; const C = mondo.C, t = mondo.O.target; const d = C.position.clone().sub(t).multiplyScalar(f); if (d.length() < 5 || d.length() > 62) return; mondo.volo = { p0: C.position.clone(), t0: t.clone(), p1: t.clone().add(d), t1: t.clone(), s: 0, d: 0.45 }; mondo.ultimoTocco = performance.now(); };
+  $('#zSede').onclick = () => { vibra(); chiudiPannello(); M()?.inquadra('sede'); };
+  const zoom = (f) => { if (!M()) return; const C = mondo.C, t = mondo.O.target; const d = C.position.clone().sub(t).multiplyScalar(f); if (d.length() < 5 || d.length() > 62) return; mondo.volo = { p0: C.position.clone(), t0: t.clone(), p1: t.clone().add(d), t1: t.clone(), s: 0, d: 0.45 }; mondo.ultimoTocco = performance.now(); };
   $('#zPiu').onclick = () => zoom(0.72); $('#zMeno').onclick = () => zoom(1.35);
   trascina($('#pan'));
   luceRail();
@@ -233,9 +245,9 @@ function tocca(o) {
   vibra(6);
   if (o.tipo === 'vuoto') { if ($('#pan').classList.contains('su') && S.pila.at(-1)?.tipo !== 'tuoi') { chiudiPannello(); } return; }
   if (S.pagina !== 'sede') vai('sede');
-  if (o.tipo === 'reparto') { mondo.inquadra('reparto', o.id); apri('reparto', o.id, true); }
-  if (o.tipo === 'agente') { mondo.inquadra('agente', o.codice); apri('agente', o.codice, true); }
-  if (o.tipo === 'cervello') { mondo.inquadra('cervello'); apri('cervello', null, true); }
+  if (o.tipo === 'reparto') { M()?.inquadra('reparto', o.id); apri('reparto', o.id, true); }
+  if (o.tipo === 'agente') { M()?.inquadra('agente', o.codice); apri('agente', o.codice, true); }
+  if (o.tipo === 'cervello') { M()?.inquadra('cervello'); apri('cervello', null, true); }
 }
 function vai(p) {
   if (p === S.pagina && p !== 'sede') return chiudiPagina();
@@ -253,11 +265,11 @@ function apri(tipo, id = null, nuovo = false) {
   if (S.pila.at(-1)?.tipo !== tipo || S.pila.at(-1)?.id !== id) S.pila.push({ tipo, id });
   disegnaPannello(true);
 }
-function indietro() { vibra(); S.pila.pop(); if (!S.pila.length) return chiudiPannello(); const p = S.pila.at(-1); if (p.tipo === 'reparto') mondo.inquadra('reparto', p.id); if (p.tipo === 'agente') mondo.inquadra('agente', p.id); if (p.tipo === 'cervello') mondo.inquadra('cervello'); disegnaPannello(true); }
+function indietro() { vibra(); S.pila.pop(); if (!S.pila.length) return chiudiPannello(); const p = S.pila.at(-1); if (p.tipo === 'reparto') M()?.inquadra('reparto', p.id); if (p.tipo === 'agente') M()?.inquadra('agente', p.id); if (p.tipo === 'cervello') M()?.inquadra('cervello'); disegnaPannello(true); }
 function chiudiPannello(quieto) {
   const p = $('#pan'); if (!p?.classList.contains('su')) return; p.classList.remove('su'); document.body.classList.remove('con-pannello'); S.pila = [];
   $$('video,audio', p).forEach((m) => m.pause());
-  if (!quieto && mondo && mondo.vista.tipo !== 'sede') mondo.inquadra('sede');
+  if (!quieto && M() && mondo.vista.tipo !== 'sede') mondo.inquadra('sede');
 }
 function ridisegnaPannello() { if ($('#pan')?.classList.contains('su')) disegnaPannello(false); }
 function disegnaPannello(anima) {
@@ -308,10 +320,10 @@ const PANNELLI = {
       <div class="sez">Cosa è uscito</div>
       ${ags.length > 1 ? `<div class="chips">${ags.map((a) => `<button data-sc="${a.codice}" class="${a.codice === scelto ? 'on' : ''}" style="--c:${a.colore}">${esc(a.nome)}</button>`).join('')}</div>` : ''}
       ${uscito(scelto)}`,
-    monta: (c) => { $$('[data-ag]', c).forEach((b) => (b.onclick = () => { vibra(); mondo.inquadra('agente', b.dataset.ag); apri('agente', b.dataset.ag); })); $$('[data-sc]', c).forEach((b) => (b.onclick = () => { vibra(); (S.sceltoRep ||= {})[id] = b.dataset.sc; disegnaPannello(false); })); } };
+    monta: (c) => { $$('[data-ag]', c).forEach((b) => (b.onclick = () => { vibra(); M()?.inquadra('agente', b.dataset.ag); apri('agente', b.dataset.ag); })); $$('[data-sc]', c).forEach((b) => (b.onclick = () => { vibra(); (S.sceltoRep ||= {})[id] = b.dataset.sc; disegnaPannello(false); })); } };
   },
   agente(codice) {
-    const a = agente(codice); const r = mondo?.repartoDi(codice);
+    const a = agente(codice); const r = M()?.repartoDi(codice);
     const det = SPECIALI.some((x) => x.codice === codice) ? speciale(codice) : '';
     const detti = S.registro.filter((x) => x.agente === codice).slice(0, 6);
     return { col: a.colore, tit: `<span class="pt-k" style="color:${a.colore}">${esc(r?.titolo || '')}</span><b>${esc(a.nome)}</b>`, html: `
@@ -374,9 +386,9 @@ const PANNELLI = {
       <div class="sez">Canale</div><div class="chips">${S.canali.map((c) => `<button data-c="${c.id}" class="${c.id === S.canale ? 'on' : ''}" style="--c:${c.colore || '#f59e0b'}">${esc(c.nome)}</button>`).join('')}</div>
       <div class="sez">Strumenti</div>
       <div class="menu">${notOk ? '' : '<button id="aNot"><b>🔔 Attiva le notifiche</b><span>Ti avviso io quando un video è pronto o si ferma qualcosa</span></button>'}
-        <a href="../#impostazioni"><b>⚙️ Impostazioni della fabbrica</b><span>Voce, budget, manuale degli agenti (app classica)</span></a>
-        <a href="../#agenti"><b>🧑‍💼 Gestisci gli agenti</b><span>Accendi, spegni, assumi (app classica)</span></a>
-        <a href="../"><b>↩︎ Apri l'app classica</b><span>Tutte le schede di prima, se ti servono</span></a>
+        <a href="../classica.html#impostazioni"><b>⚙️ Impostazioni della fabbrica</b><span>Voce, budget, manuale degli agenti (app classica)</span></a>
+        <a href="../classica.html#agenti"><b>🧑‍💼 Gestisci gli agenti</b><span>Accendi, spegni, assumi (app classica)</span></a>
+        <a href="../classica.html"><b>↩︎ Apri l'app classica</b><span>Tutte le schede di prima, se ti servono</span></a>
         <button id="aEsci" class="rosso"><b>Esci</b></button></div>`,
     monta: (c) => { $$('[data-c]', c).forEach((b) => (b.onclick = async () => { S.canale = b.dataset.c; try { localStorage.setItem('fbvid_canale', S.canale); } catch {} chiudiPannello(); await carica(); applica(); arredi(); toast('Canale cambiato'); })); $('#aEsci', c).onclick = async () => { await sb.auth.signOut(); location.reload(); }; $('#aNot', c) && ($('#aNot', c).onclick = attivaNotifiche); } };
   },
@@ -393,7 +405,7 @@ async function fai(x) {
   if (x.fa === 'errore') return apri('errore', x.v.id);
   if (x.fa === 'pacchetto') return apri('pacchetto', x.v.id);
   if (x.fa === 'guarda') return teatro(x.v.id);
-  location.href = '../#produzioni';
+  location.href = '../classica.html#produzioni';
 }
 async function cambiaFase(v, fase, b) {
   if (fase === 'scartato' && !(await conferma('Scartare questo video? Gli agenti ne prepareranno un altro al suo posto.', 'Scarta'))) return;
@@ -404,7 +416,7 @@ async function cambiaFase(v, fase, b) {
   if (error) { if (b) { b.disabled = false; b.classList.remove('attesa'); } return toast('Non riuscito: riprova', 'err'); }
   v.fase = fase;
   toast({ ricerca: 'Approvato: gli agenti partono', progetto: 'Il progetto si rifà', pronto: 'Approvato: è tra i pronti', pubblicato: 'Segnato come pubblicato', scartato: 'Scartato', approvazione_finale: 'Rimesso da guardare' }[fase] || 'Fatto', 'ok');
-  if (fase === 'ricerca') { const r = agente('ricercatore'); if (r) { mondo.fumetto('ricercatore', 'Ricevuto! Parto con la ricerca'); } }
+  if (fase === 'ricerca') { const r = agente('ricercatore'); if (r) { M()?.fumetto('ricercatore', 'Ricevuto! Parto con la ricerca'); } }
   $('.teatro')?.querySelector('[data-chiudi]')?.click();
   chiudiPannello(); ricarica(); hud();
 }
@@ -527,4 +539,6 @@ function benvenuto() {
 }
 
 if (window.__SB_MOCK) window.__sede = { tocca, apri, vai, teatro, S, get mondo() { return mondo; }, applica, ticker };
-avvio().catch((e) => { console.error(e); const a = $('#avvio .sotto'); if (a) a.textContent = 'Qualcosa non va: ricarica la pagina'; });
+const errore = (m) => { const a = $('#avvio .sotto'); if (a) { a.textContent = 'Qualcosa non va: ' + m; a.style.color = '#fca5a5'; } };
+addEventListener('error', (e) => errore(e.message)); addEventListener('unhandledrejection', (e) => errore(e.reason?.message || e.reason));
+avvio().catch((e) => { console.error(e); errore(e.message || e); });

@@ -3,7 +3,7 @@
   "short_name": "FB.VID",
   "description": "Lo studio di produzione AI: segui gli agenti, approva copioni e video.",
   "id": "./",
-  "start_url": "./#ufficio",
+  "start_url": "./sede/",
   "scope": "./",
   "display": "standalone",
   "display_override": ["window-controls-overlay", "standalone"],

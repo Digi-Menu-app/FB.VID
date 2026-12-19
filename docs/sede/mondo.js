@@ -43,8 +43,8 @@ const sceglie = (l) => l[Math.floor(Math.random() * l.length)];
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 export class Mondo {
-  constructor(box, { onTocca } = {}) {
-    this.box = box; this.onTocca = onTocca || (() => {});
+  constructor(box, { onTocca, onCarica } = {}) {
+    this.box = box; this.onTocca = onTocca || (() => {}); this.onCarica = onCarica || (() => {});
     this.agentiMap = new Map(); this.animati = []; this.schermi = []; this.fili = new Map(); this.t = 0; this.volo = null; this.vista = { tipo: 'sede' };
     this.pronto = this._crea();
   }
@@ -53,7 +53,7 @@ export class Mondo {
   async _crea() {
     const R = (this.R = new T.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }));
     R.setPixelRatio(Math.min(devicePixelRatio || 1, TOUCH ? 1.6 : 2));
-    R.shadowMap.enabled = true; R.shadowMap.type = T.PCFSoftShadowMap;
+    R.shadowMap.enabled = true; R.shadowMap.type = TOUCH ? T.PCFShadowMap : T.PCFSoftShadowMap;
     R.toneMapping = T.ACESFilmicToneMapping; R.toneMappingExposure = 1.0; R.outputColorSpace = T.SRGBColorSpace;
     this.box.appendChild(R.domElement);
     const S = (this.S = new T.Scene());
@@ -65,11 +65,19 @@ export class Mondo {
     S.add((this.emi = new T.HemisphereLight('#ffffff', '#b8a58c', 0.6)));
     this._ambiente(); this._reparti(); this._arredi(); this._cervello();
     const gl = new GLTFLoader();
-    const [persona, divano, poltrona, pianta] = await Promise.all(['Persona', 'Divano', 'Poltrona', 'Pianta'].map((n) => gl.loadAsync(BASE + n + '.glb')));
-    this.modello = persona;
+    // prima solo le persone (servono subito); divano, poltrone e piante arrivano dopo, con la Sede già aperta
+    this.onCarica(0.1, 'Arrivano gli agenti…');
+    this.modello = await gl.loadAsync(BASE + 'Persona.glb', (e) => e.total && this.onCarica(0.1 + 0.8 * (e.loaded / e.total), 'Arrivano gli agenti…'));
+    this.onCarica(0.95, 'Accendo le luci…');
     const metti = (g, x, z, s, ry = 0) => { const o = SkeletonUtils.clone(g.scene); o.position.set(x, 0, z); o.scale.setScalar(s); o.rotation.y = ry; o.traverse((m) => { if (m.isMesh) m.castShadow = m.receiveShadow = true; }); S.add(o); return o; };
-    metti(divano, 6, 13.6, 1.6, Math.PI); metti(poltrona, 3.2, 11.8, 1.5, Math.PI * 0.75); metti(poltrona, 8.8, 11.8, 1.5, -Math.PI * 0.75);
-    this.piante = [[-6.6, -5.6], [6.6, -5.6], [-6.6, 7.8], [17.6, 9.2], [1.6, 13.2], [10.4, 10.2], [-18.6, 8.6], [19.5, -4.4]].map(([x, z], i) => metti(pianta, x, z, 3.0 + (i % 3) * 0.25, i));
+    setTimeout(async () => {
+      try {
+        const [divano, poltrona] = await Promise.all([gl.loadAsync(BASE + 'Divano.glb'), gl.loadAsync(BASE + 'Poltrona.glb')]);
+        metti(divano, 6, 13.6, 1.6, Math.PI); metti(poltrona, 3.2, 11.8, 1.5, Math.PI * 0.75); metti(poltrona, 8.8, 11.8, 1.5, -Math.PI * 0.75);
+        const pianta = await gl.loadAsync(BASE + 'Pianta.glb');
+        this.piante = [[-6.6, -5.6], [6.6, -5.6], [-6.6, 7.8], [17.6, 9.2], [1.6, 13.2], [10.4, 10.2], [-18.6, 8.6], [19.5, -4.4]].map(([x, z], i) => metti(pianta, x, z, 3.0 + (i % 3) * 0.25, i));
+      } catch (e) { console.warn('arredi', e); }
+    }, 300);
     // telecamera e tocchi
     const O = (this.O = new OrbitControls(C, R.domElement));
     Object.assign(O, { enableDamping: true, dampingFactor: 0.085, screenSpacePanning: false, minDistance: 5, maxDistance: 62, maxPolarAngle: 1.22, minPolarAngle: 0.28, rotateSpeed: 0.55, zoomSpeed: 0.9, panSpeed: 1.1 });
@@ -85,6 +93,7 @@ export class Mondo {
     const giro = () => { this.raf = requestAnimationFrame(giro); if (document.hidden) return; this._passo(Math.min(this.orologio.getDelta(), 0.05)); };
     giro();
     this._luceDelGiorno(); this.timerLuce = setInterval(() => this._luceDelGiorno(), 5 * 60000);
+    this.ok = true;
   }
 
   ridimensiona() {
@@ -137,7 +146,7 @@ export class Mondo {
   _reparti() {
     const S = this.S;
     const legno = (this.legno = this.mat({ color: '#b98a5e', roughness: 0.55 })), bianco = (this.bianco = this.mat({ color: '#f8fafc', roughness: 0.35 })), nero = (this.nero = this.mat({ color: '#111827', roughness: 0.4, metalness: 0.4 }));
-    const vetro = (this.vetro = new T.MeshPhysicalMaterial({ color: '#dbeafe', roughness: 0.05, transmission: 0.9, thickness: 0.1, transparent: true, opacity: 0.32 }));
+    const vetro = (this.vetro = new T.MeshStandardMaterial({ color: '#dbeafe', roughness: 0.05, metalness: 0.2, transparent: true, opacity: 0.24, depthWrite: false }));
     this.colpi = [];
     for (const r of REPARTI) {
       const g = new T.Group(); g.position.set(r.x, 0, r.z); S.add(g); r.g = g; r.scrivanie = [];
