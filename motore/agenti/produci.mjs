@@ -1139,7 +1139,11 @@ async function main() {
   const { data: bud } = await sb.from('fv_impostazioni').select('valore').eq('chiave', 'budget').maybeSingle();
   limite.usd = Number(v.metadati?.budget_extra || 0) + Number(bud?.valore?.usd_per_video || 4);
   if (v.canale_id) CANALE = (await sb.from('fv_canali').select('*').eq('id', v.canale_id).maybeSingle()).data;
-  const h = { log, agente, inizia, finisci, canale: CANALE, manuale: [...(man?.valore?.regole || []), ...(CANALE?.manuale || [])], salvaVideo: (campi) => sb.from('fv_video').update(campi).eq('id', VID) };
+  // formati usati negli ultimi video dello stesso canale: lo Sceneggiatore ne sceglie uno diverso
+  let qRecenti = sb.from('fv_video').select('metadati').neq('id', VID).not('metadati->>formato', 'is', null).order('creato_il', { ascending: false }).limit(4);
+  qRecenti = v.canale_id ? qRecenti.eq('canale_id', v.canale_id) : qRecenti.is('canale_id', null);
+  const formatiRecenti = ((await qRecenti).data || []).map((x) => x.metadati?.formato).filter(Boolean);
+  const h = { log, agente, inizia, finisci, canale: CANALE, formatiRecenti, manuale: [...(man?.valore?.regole || []), ...(CANALE?.manuale || [])], salvaVideo: (campi) => sb.from('fv_video').update(campi).eq('id', VID) };
   console.log(`Produzione: ${v.titolo} (${VID}), fase ${v.fase}, budget ${limite.usd} $`);
   const giri = { ...(v.metadati?.giri || {}) };
   const contata = ['ricerca', 'copione', 'scene', 'voce', 'immagini_da_capo'].includes(v.fase); // le fasi che chiedi tu (correzioni, rimontaggi) non si contano

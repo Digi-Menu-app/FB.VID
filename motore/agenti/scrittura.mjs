@@ -7,6 +7,41 @@ Nicchia del canale: ${h.canale?.nicchia || 'documentari su aziende, brand e impr
 Principio guida: VIDEOMAKER PROFESSIONISTI. Il risultato deve essere all'altezza di uno studio cinematografico.
 Regole fisse: solo fatti veri e verificati; mai inventare date, cifre, citazioni o dettagli; niente consigli di investimento; tono da documentario, coinvolgente ma serio.` + manuale(h.manuale);
 
+// ---------- FORMATI: ogni video ha un taglio diverso (stesso stile del canale, mai lo stesso stampo) ----------
+// Il formato si sceglie quando nasce il copione, evitando quelli usati negli ultimi video del canale,
+// e il Regista lo rispetta. Le etichette restano GANCIO / ATTO n — titolo / FINALE (l'app le riconosce).
+export const FORMATI = [
+  { id: 'cronaca', nome: 'Cronaca classica',
+    racconto: 'Ordine cronologico dalla nascita al presente, 3 atti. Il gancio anticipa il momento più drammatico della storia.',
+    regia: 'Ritmo regolare (scene da 6-9 secondi). Usa timeline e mappe per far sentire il passare degli anni.' },
+  { id: 'flashback', nome: 'Si parte dalla fine',
+    racconto: 'Il GANCIO mostra il punto più alto o il crollo. Poi si torna indietro: ATTO 1 racconta le origini, ATTO 2 la scalata, ATTO 3 riporta al momento del gancio e lo supera. 3 atti.',
+    regia: 'Apri con scene corte e d\'impatto (4-6 secondi), poi rallenta nelle origini (8-10 secondi). Usa un "numero" forte entro il primo minuto.' },
+  { id: 'inchiesta', nome: 'Inchiesta / mistero',
+    racconto: 'La storia è costruita attorno a UNA domanda posta nel gancio (perché è successo? come ci sono riusciti?). Ogni atto porta un indizio e una risposta parziale; la risposta vera arriva solo alla fine. 3 o 4 atti.',
+    regia: 'Tono più cupo: preferisci giornali (ricostruzioni reali), citazioni con fonte e primi piani di persone. Movimenti lenti (zoom-in). Pochi numeri, molte domande.' },
+  { id: 'duello', nome: 'Duello / rivalità',
+    racconto: 'Due protagonisti (persone, aziende o prodotti) uno contro l\'altro. Gli atti alternano i due lati e salgono di tensione fino allo scontro decisivo. 3 o 4 atti.',
+    regia: 'Alterna scene dei due rivali in modo riconoscibile (pan-sx per uno, pan-dx per l\'altro). Usa "numero" per confrontare cifre e "mappa" per i due territori.' },
+  { id: 'decisioni', nome: 'Le decisioni che hanno cambiato tutto',
+    racconto: 'La storia raccontata attraverso 4 o 5 scelte decisive (un atto per ogni scelta): cosa si rischiava, cosa hanno deciso, cosa è successo dopo. 4 o 5 atti.',
+    regia: 'Ogni atto si apre con un "capitolo" chiaro e una scena "citazione" (frase chiave del narratore). Ritmo più veloce (5-7 secondi).' },
+  { id: 'oggetto', nome: 'Il prodotto protagonista',
+    racconto: 'Il protagonista è il PRODOTTO, non il fondatore: come è nato, come è cambiato, come è entrato nella vita delle persone, cosa lo minaccia oggi. 3 o 4 atti.',
+    regia: 'Molte foto del prodotto, delle pubblicità e dei negozi nelle varie epoche; timeline delle versioni. Persone solo quando servono.' },
+  { id: 'ritratto', nome: 'Ritratto del fondatore',
+    racconto: 'Il racconto segue una persona: carattere, ossessioni, errori, vita privata pubblicamente nota. L\'azienda è lo specchio della persona. 3 atti.',
+    regia: 'Molti ritratti della persona in età diverse e luoghi della sua vita (mappe). Ritmo più lento e intimo (8-10 secondi), più citazioni vere con fonte.' },
+];
+
+export function scegliFormato(recenti = []) {
+  const usati = recenti.slice(0, 4);
+  const liberi = FORMATI.filter((f) => !usati.includes(f.id));
+  const pool = liberi.length ? liberi : FORMATI;
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+const formatoDi = (v) => FORMATI.find((f) => f.id === v?.metadati?.formato) || null;
+
 // ---------- RICERCATORE ----------
 export async function agenteRicercatore(h, v) {
   await h.inizia('ricercatore');
@@ -47,19 +82,21 @@ export async function agenteSceneggiatore(h, v, dossier) {
   await h.inizia('sceneggiatore');
   await h.log('sceneggiatore', 'Studio il dossier e scrivo il copione');
   await h.agente('sceneggiatore', { progresso: 15, output: { tipo: 'copione', testo: 'Scrittura in corso…', live: true } });
+  const formato = formatoDi(v) || scegliFormato(h.formatiRecenti);
+  await h.log('sceneggiatore', `Taglio di questo video: ${formato.nome}`);
   const testo = await chiedi({
     model: MODELLI.ragiona,
     max_tokens: 32000,
     system: base(h),
     content: `Sei lo SCENEGGIATORE. Scrivi il copione completo del documentario “${v.titolo}” usando SOLO i fatti del dossier qui sotto.
 Lunghezza: 1.800-2.200 parole parlate (12-15 minuti).
-Struttura obbligatoria, con queste etichette su righe proprie:
-GANCIO (primi 30 secondi: una promessa forte o un mistero, niente saluti né "in questo video")
-ATTO 1 — titolo breve (il punto di partenza e il problema)
-ATTO 2 — titolo breve (la svolta, gli ostacoli)
-ATTO 3 — titolo breve (il successo o la caduta, le conseguenze)
-FINALE (chiusura memorabile e un invito naturale a seguire il canale, una frase)
-Stile: frasi brevi e ritmate, da leggere ad alta voce; domande aperte che si chiudono più avanti; dettagli concreti (nomi, luoghi, anni); nessuna citazione inventata; numeri scritti come si leggono quando serve.
+FORMATO DI QUESTO VIDEO: “${formato.nome}”. ${formato.racconto}
+Il canale non deve sembrare una fabbrica di video tutti uguali: segui questo formato, non uno schema fisso.
+Etichette su righe proprie (l'app le riconosce):
+GANCIO (primi 30 secondi, adatto al formato; niente saluti né "in questo video")
+ATTO 1 — titolo breve, ATTO 2 — titolo breve, ... (quanti atti chiede il formato)
+FINALE (chiusura memorabile; l'invito a seguire il canale, se c'è, va detto con parole sempre diverse)
+Stile: frasi da leggere ad alta voce, con ritmo VARIO (alterna frasi brevissime e frasi più distese); domande aperte che si chiudono più avanti; dettagli concreti (nomi, luoghi, anni); nessuna citazione inventata; numeri scritti come si leggono quando serve. Evita formule ricorrenti e frasi fatte da documentario ("ma la storia non finisce qui", "quello che nessuno sapeva", "tutto cambia").
 Dossier:
 ${JSON.stringify(dossier)}
 Scrivi anche la RIFLESSIONE DI SULE: 2-4 frasi in prima persona, tono diretto e informale, come uno che parla a un amico (niente frasi da motivatore, niente retorica). Prende un fatto concreto della storia e ne tira fuori una lezione pratica per chi guarda; può chiudersi con una domanda allo spettatore. Non ripete il finale del copione.
@@ -67,8 +104,8 @@ Rispondi SOLO con \`\`\`json: {"copione": "testo con le etichette", "titoli": ["
   });
   const s = estraiJSON(testo);
   const parole = s.copione.split(/\s+/).length;
-  await h.salvaVideo({ copione: s.copione, ...(!v.frase_sule && s.riflessione ? { frase_sule: s.riflessione } : {}), metadati: { ...(v.metadati || {}), titoli_proposti: s.titoli } });
-  await h.finisci('sceneggiatore', { tipo: 'copione', testo: s.copione, parole, durata: `circa ${Math.round(parole / 150)} min`, atti: 3 });
+  await h.salvaVideo({ copione: s.copione, ...(!v.frase_sule && s.riflessione ? { frase_sule: s.riflessione } : {}), metadati: { ...(v.metadati || {}), titoli_proposti: s.titoli, formato: formato.id } });
+  await h.finisci('sceneggiatore', { tipo: 'copione', testo: s.copione, parole, durata: `circa ${Math.round(parole / 150)} min`, atti: (s.copione.match(/^ATTO\s/gm) || []).length || 3 });
   await h.log('sceneggiatore', `Copione pronto: ${parole} parole, circa ${Math.round(parole / 150)} minuti`, 'ok');
   return s;
 }
@@ -79,14 +116,16 @@ export async function agenteRegista(h, v) {
   await h.log('regista', 'Trasformo il copione in scene');
   await h.agente('regista', { progresso: 10, output: { tipo: 'scene', totale: 0, scene: [], live: true } });
   const dossier = v.ricerca || {};
+  const formato = formatoDi(v);
   const testo = await chiedi({
     model: MODELLI.ragiona,
     max_tokens: 48000,
     system: base(h),
     content: `Sei il REGISTA. Trasforma il copione approvato in una lista di scene per il nostro motore di montaggio.
+${formato ? `FORMATO DI QUESTO VIDEO: “${formato.nome}”. Regia adatta al formato: ${formato.regia}\n` : ''}Il canale ha uno stile riconoscibile, ma ogni video deve avere una regia SUA: non ripetere sempre la stessa sequenza di tipi di scena e di movimenti; varia il ritmo tra i momenti (più veloce nella tensione, più lento nei momenti umani).
 REGOLE:
 1. Ogni frase del copione deve finire, parola per parola e in ordine, nel campo "voce" di una scena. Non saltare niente e non aggiungere frasi tue (le etichette GANCIO/ATTO/FINALE non si leggono).
-2. Una scena = 1 o 2 frasi (5-10 secondi). Cambia immagine spesso.
+2. Una scena = 1 o 2 frasi (di solito 4-10 secondi, secondo il ritmo del formato). Cambia immagine spesso.
 3. Almeno il 60% delle scene deve essere "foto" con un soggetto PRECISO. Per affermazioni specifiche (una persona, un luogo, un prodotto, un anno) l'immagine deve mostrare esattamente quello: niente foto generiche di repertorio.
 4. Quando si parla di una persona del dossier usa "persona" con nome e cognome esatti (cercheremo il suo ritratto vero). La prima volta che compare metti anche "nome" e "ruolo" per la scheda a schermo.
 5. Ogni "foto" ha 3 ricerche in "cerca": specifiche, in italiano E in inglese, come le scriveresti su Wikimedia Commons (es. "Michele Ferrero", "Ferrero factory Alba", "Nutella jar 1960s").
