@@ -1494,10 +1494,21 @@ Rispondi SOLO con \`\`\`json {"youtube":[{"righe":[{"t":"","evidenzia":false}],"
   const instagram = { copertina: null, carosello: [], didascalia: String(prog.didascalia || '') };
   if (ig?.righe.length) instagram.copertina = await carica('copertine/ig-1.jpg', await scatta('CopertinaIG', ig, path.join(OUT, 'cop', 'ig-1.jpg')), 'image/jpeg');
   for (const [k, p] of car.entries()) if (p.righe.length) instagram.carosello.push(await carica(`copertine/ig-${k + 2}.jpg`, await scatta('CopertinaIG', p, path.join(OUT, 'cop', `ig-${k + 2}.jpg`)), 'image/jpeg'));
+  // copia in alta qualità anche su GitHub: link diretti che si scaricano bene dal telefono
+  let hd = {};
+  try {
+    const tag = `copertine-${VID.slice(0, 8)}-${Date.now().toString(36)}`;
+    const files = readdirSync(path.join(OUT, 'cop')).filter((f) => /^(yt|ig)-\d+\.jpg$/.test(f)).map((f) => path.join(OUT, 'cop', f));
+    execFileSync('gh', ['release', 'create', tag, ...files, '--title', `Copertine · ${v.titolo}`, '--notes', 'Copertine YouTube e post Instagram del Grafico', '--prerelease'], { stdio: 'inherit' });
+    const base = `https://github.com/${process.env.GITHUB_REPOSITORY || 'Digi-Menu-app/FB.VID'}/releases/download/${tag}/`;
+    hd = Object.fromEntries(files.map((f) => [path.basename(f), base + path.basename(f)]));
+  } catch (e) { console.log('Copertine su GitHub non riuscite:', e.message); }
+  youtube.forEach((c) => { const n = c.url.split('/').pop(); if (hd[n]) c.hd = hd[n]; });
+  instagram.hd = [instagram.copertina, ...instagram.carosello].filter(Boolean).map((u) => hd[u.split('/').pop()] || null);
   const { data: ora } = await sb.from('fv_video').select('metadati').eq('id', VID).single();
   await sb.from('fv_video').update({ metadati: { ...(ora?.metadati || {}), copertine: { youtube, instagram } } }).eq('id', VID);
   await log('grafico', `Copertine pronte: ${youtube.length} per YouTube (la migliore ha ${youtube[0]?.voto || '?'}/10), ${instagram.carosello.length + (instagram.copertina ? 1 : 0)} immagini per Instagram`, 'ok');
-  if (youtube[0] && youtube[0].voto < 6) await log('grafico', `Copertine sotto la sufficienza: ${youtube[0].problema}. Meglio guardarle prima di pubblicare`, 'avviso');
+  if (youtube[0] && youtube[0].voto > 0 && youtube[0].voto < 6) await log('grafico', `Copertine sotto la sufficienza: ${youtube[0].problema}. Meglio guardarle prima di pubblicare`, 'avviso');
 }
 
 // ---------- PACCHETTO DI PUBBLICAZIONE: per ogni posto (YouTube, Shorts, TikTok, Instagram) file + testi pronti da copiare ----------
