@@ -61,7 +61,7 @@ export const Copertina: React.FC<PropsCopertina> = (p) => {
 
   const posSoggetto = (s: Soggetto, i: number): React.CSSProperties => {
     // i soggetti stanno nella loro metà (o terzo, con due rivali) e sotto la fascia del titolo
-    const alt = H * (s.scala ?? (yt ? (p.vs ? 0.62 : 0.95) : 0.6));
+    const alt = H * (s.scala ?? (yt ? (p.vs ? 0.62 : 0.95) : p.sotto ? 0.52 : 0.6));
     const base: React.CSSProperties = { position: "absolute", bottom: yt ? -H * 0.01 : 0, height: alt, width: "auto", maxWidth: yt ? W * (p.vs ? 0.36 : 0.46) : W * (p.vs ? 0.5 : 0.92), objectFit: "contain", objectPosition: "bottom" };
     if (s.lato === "centro") return { ...base, left: "50%", transform: `translateX(-50%)${s.specchia ? " scaleX(-1)" : ""}` };
     const margine = yt ? (p.vs ? -W * 0.01 : W * 0.0) : -W * 0.03;
@@ -96,7 +96,7 @@ export const Copertina: React.FC<PropsCopertina> = (p) => {
       <div style={{ position: "absolute", display: "flex", flexDirection: "column", gap: yt ? 6 : 10,
         alignItems: lato === "alto" ? "center" : "flex-start", textAlign: lato === "alto" ? "center" : "left",
         ...(soloTesto ? { left: 64, right: 64, bottom: 150, alignItems: "flex-start", textAlign: "left" } : lato === "alto" ? { left: (W - larghezzaTesto) / 2, width: larghezzaTesto, top: yt ? 26 : 70 } : { [lato === "sx" ? "left" : "right"]: yt ? 48 : 54, top: yt ? 0 : 70, bottom: yt ? 0 : undefined, justifyContent: "center", width: larghezzaTesto, alignItems: lato === "dx" ? "flex-end" : "flex-start", textAlign: lato === "dx" ? "right" : "left" }) }}>
-        {p.sopra && <div style={{ fontFamily: "Inter", fontWeight: 800, fontSize: yt ? 26 : 34, letterSpacing: 6, color: acc, textTransform: "uppercase", textShadow: "0 2px 10px rgba(0,0,0,0.9)", marginBottom: 4 }}>{p.sopra}</div>}
+        {p.sopra && <div style={{ fontFamily: "Inter", fontWeight: 800, fontSize: Math.min(yt ? 26 : 34, larghezzaTesto / (p.sopra.length * 0.95)), letterSpacing: 6, whiteSpace: "nowrap", color: acc, textTransform: "uppercase", textShadow: "0 2px 10px rgba(0,0,0,0.9)", marginBottom: 4 }}>{p.sopra}</div>}
         {righe.map((r, i) => {
           const fs = dimensioni[i];
           return r.evidenzia ? (
