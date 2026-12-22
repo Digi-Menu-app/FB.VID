@@ -684,7 +684,7 @@ function scegliMusiche(scene, fps) {
 async function agenteMontatore(v, scene, crediti) {
   await inizia('montatore');
   sfondiContesto(scene);
-  const video = { titolo: v.titolo, scene, musiche: scegliMusiche(scene, 30) };
+  const video = { titolo: v.titolo, scene, musiche: scegliMusiche(scene, 30), sigla: true };
   await log('montatore', `Musica: ${video.musiche.map((m) => m.src.split('/')[1]).join(' → ') || 'nessuna'}`);
   writeFileSync(path.join(PUB, 'video.json'), JSON.stringify(video, null, 1));
   await log('montatore', 'Preparo il progetto di montaggio');
@@ -768,7 +768,7 @@ async function avvia(flusso, inputs = {}) {
 
 // ---------- MONTAGGIO IN PARALLELO: il video si divide in pezzi montati insieme su più server, poi si unisce ----------
 const PROGETTO = path.join(OUT, 'progetto');
-const framesTotali = (scene, fps = 30) => scene.reduce((a, s) => a + Math.round(s.durata * fps), 0) - 12 * (scene.length - 1);
+const framesTotali = (scene, fps = 30) => scene.reduce((a, s) => a + Math.round(s.durata * fps), 0) - 12 * (scene.length - 1) + 138 + 540 - 24; // con sigla e chiusura
 
 // dentro la linea di produzione: si consegna il video alla linea di montaggio e si passa subito al prossimo
 async function preparaPezzi(v, scene, quanti) {
@@ -787,7 +787,7 @@ async function preparaProgetto(id) {
   if (!v?.piano?.length) throw new Error('Manca lo storyboard da montare');
   const scene = structuredClone(v.piano);
   sfondiContesto(scene);
-  const video = { titolo: v.titolo, scene, musiche: scegliMusiche(scene, 30) };
+  const video = { titolo: v.titolo, scene, musiche: scegliMusiche(scene, 30), sigla: true };
   mkdirSync(PROGETTO, { recursive: true });
   writeFileSync(path.join(PROGETTO, 'video.json'), JSON.stringify(video));
   writeFileSync(path.join(PROGETTO, 'video-id.txt'), VID);
@@ -847,8 +847,14 @@ async function unisciPezzi(v, quanti) {
   await fase('approvazione_finale');
   await log('montatore', 'Video pronto: tocca a te guardarlo e approvarlo', 'avviso');
   await notifica('Nuovo video pronto 🎬', `“${v.titolo}” è montato: guardalo, approvalo o scartalo`);
-  // subito dopo, in automatico, gli Short e Reel verticali (nessun costo API)
-  if (v.short?.length && await avvia('short.yml', { video: VID })) await log('montatore', 'Avviati gli Short e Reel verticali');
+  // se Short, copertine e testi erano già pronti (video rimontato), si aggiorna solo il link al video nel pacchetto: niente da rifare
+  const { data: dopo } = await sb.from('fv_video').select('metadati, output').eq('id', VID).single();
+  const pk = dopo?.metadati?.pacchetto;
+  if (dopo?.metadati?.shorts_stato === 'fatto' && pk) {
+    const hd = dopo.output?.['Video completo HD (per YouTube)'];
+    if (hd && pk.youtube) { pk.youtube.video = hd; await sb.from('fv_video').update({ metadati: { ...dopo.metadati, pacchetto: pk } }).eq('id', VID); }
+    await log('montatore', 'Short, copertine e testi erano già pronti: nel pacchetto ho aggiornato solo il video', 'ok');
+  } else if (v.short?.length && await avvia('short.yml', { video: VID })) await log('montatore', 'Avviati gli Short e Reel verticali');
 }
 
 // ---------- NOTIFICHE SUL TELEFONO (web push). Le chiavi le genera il server la prima volta: la privata non esce mai ----------

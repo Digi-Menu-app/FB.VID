@@ -55,5 +55,6 @@ export type Video = {
   musica?: string;
   musiche?: { src: string; da: number; a: number }[]; // una traccia per atto, in secondi
   gancio?: string; // Short/Reel: frase gancio fissa in alto per tutta la durata
+  sigla?: boolean; // video lungo: sigla del canale all'inizio e chiusura con spazio per la schermata finale di YouTube
   scene: Scena[];
 };

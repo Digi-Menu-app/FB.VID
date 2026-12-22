@@ -11,6 +11,7 @@ import { Capitolo, Citazione, Intro } from "./scene/Titoli";
 import { Timeline } from "./scene/Timeline";
 import { Mappa } from "./scene/Mappa";
 import { Giornale, Numero } from "./scene/Giornale";
+import { CHIUSURA, Chiusura, SIGLA, Sigla } from "./scene/Sigla";
 
 export const DISSOLVENZA = 12; // frame di dissolvenza tra le scene
 
@@ -36,13 +37,17 @@ const Contenuto: React.FC<{ s: Scena }> = ({ s }) => {
 };
 
 // Durata totale in frame (tiene conto delle dissolvenze che sovrappongono le scene)
+// (con la sigla del canale all'inizio e la chiusura alla fine, solo nei video lunghi)
+const conMarchio = (v: Video) => !!v.sigla && v.formato !== "verticale";
 export const durataTotale = (v: Video, fps: number) =>
-  v.scene.reduce((a, s) => a + Math.round(s.durata * fps), 0) - DISSOLVENZA * (v.scene.length - 1);
+  v.scene.reduce((a, s) => a + Math.round(s.durata * fps), 0) - DISSOLVENZA * (v.scene.length - 1) + (conMarchio(v) ? SIGLA + CHIUSURA - 2 * DISSOLVENZA : 0);
+// di quanto la storia parte dopo l'inizio del video (la sigla viene prima)
+const anticipo = (v: Video) => (conMarchio(v) ? SIGLA - DISSOLVENZA : 0);
 
 // Intervalli (in frame) in cui il narratore parla: lì la musica si abbassa
 const parlato = (v: Video, fps: number) => {
   const r: [number, number][] = [];
-  let t = 0;
+  let t = anticipo(v);
   v.scene.forEach((s) => {
     if (s.audio) r.push([t, t + Math.round((s.durataAudio ?? s.durata - 0.8) * fps)]);
     t += Math.round(s.durata * fps) - DISSOLVENZA;
@@ -66,6 +71,12 @@ export const Documentario: React.FC<{ video: Video }> = ({ video }) => {
   return (
     <AbsoluteFill style={{ backgroundColor: TEMA.sfondo }}>
       <TransitionSeries>
+        {conMarchio(video) && (
+          <>
+            <TransitionSeries.Sequence durationInFrames={SIGLA}><Sigla /></TransitionSeries.Sequence>
+            <TransitionSeries.Transition presentation={fade()} timing={linearTiming({ durationInFrames: DISSOLVENZA })} />
+          </>
+        )}
         {video.scene.map((s, i) => (
           <React.Fragment key={i}>
             <TransitionSeries.Sequence durationInFrames={Math.round(s.durata * fps)}>
@@ -78,6 +89,12 @@ export const Documentario: React.FC<{ video: Video }> = ({ video }) => {
             )}
           </React.Fragment>
         ))}
+        {conMarchio(video) && (
+          <>
+            <TransitionSeries.Transition presentation={fade()} timing={linearTiming({ durationInFrames: DISSOLVENZA })} />
+            <TransitionSeries.Sequence durationInFrames={CHIUSURA}><Chiusura /></TransitionSeries.Sequence>
+          </>
+        )}
       </TransitionSeries>
       {video.musica && (
         <Audio
@@ -86,8 +103,10 @@ export const Documentario: React.FC<{ video: Video }> = ({ video }) => {
           volume={(f) => interpolate(f, [0, 30, durationInFrames - 60, durationInFrames], [0, 0.14, 0.14, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" })}
         />
       )}
-      {(video.musiche || []).map((m, i) => {
-        const da = Math.round(m.da * fps), lung = Math.max(1, Math.round((m.a - m.da) * fps));
+      {(video.musiche || []).map((m, i, tutte) => {
+        // la musica parte dopo la sigla; l'ultima traccia accompagna anche la chiusura
+        const da = Math.round(m.da * fps) + anticipo(video);
+        const lung = Math.max(1, Math.round((m.a - m.da) * fps) + (conMarchio(video) && i === tutte.length - 1 ? CHIUSURA - DISSOLVENZA : 0));
         return (
           <Sequence key={i} from={da} durationInFrames={lung}>
             <Audio src={staticFile(m.src)} loop
